@@ -96,7 +96,6 @@ jobs:
           bundletool build-apks \
             --bundle="$AAB" \
             --output=dist/apks/gemma-keyboard-perabi.apks \
-            --connected-device \
             --ks=$HOME/.android/debug.keystore \
             --ks-pass=pass:android \
             --ks-key-alias=androiddebugkey \
