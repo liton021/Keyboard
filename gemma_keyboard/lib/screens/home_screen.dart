@@ -72,7 +72,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         FilledButton.tonalIcon(
                           onPressed: () async {
                             final status = await Permission.microphone.request();
-                            if (!mounted) return;
+                            if (!context.mounted) return;
                             ScaffoldMessenger.of(context).showSnackBar(
                               SnackBar(content: Text(
                                 status.isGranted
