@@ -42,10 +42,12 @@ android {
         release {
             // Sign with debug keys so `flutter build apk` works out of the box.
             signingConfig = signingConfigs.debug
-            // Aggressive shrinking. R8 + resource shrinker together typically
-            // halve the release APK size of a Flutter app.
+            // R8 code shrinking. We intentionally do NOT enable
+            // `shrinkResources` together with `--split-per-abi`: the
+            // combination triggers a known file-watcher bug in Flutter
+            // 3.27 ("Already watching path"). Code shrinking alone still
+            // gives a meaningful size reduction.
             minifyEnabled true
-            shrinkResources true
             proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
         }
     }
