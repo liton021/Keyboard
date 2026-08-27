@@ -57,6 +57,7 @@ jobs:
         working-directory: gemma_keyboard
         run: flutter build appbundle --release
 
+
       - name: List build outputs
         run: |
           echo "=== APK ===" && ls -lh gemma_keyboard/build/app/outputs/flutter-apk/
