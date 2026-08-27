@@ -37,7 +37,6 @@ jobs:
         run: |
           java -version
           flutter --version
-          flutter doctor -v 2>&1 | head -40
 
       - name: Pub get
         working-directory: gemma_keyboard
@@ -54,8 +53,8 @@ jobs:
         working-directory: gemma_keyboard
         run: flutter build appbundle --release
 
-      # Also build a single fat APK (R8 shrunk, all ABIs). Smaller than
-      # the per-ABI APKs combined, useful as a quick-install option.
+      # Also build a single fat APK (R8 shrunk, all ABIs). Useful as a
+      # quick-install option.
       - name: Build fat release APK
         working-directory: gemma_keyboard
         run: flutter build apk --release
@@ -65,8 +64,6 @@ jobs:
           BT_VERSION="1.18.1"
           curl -fsSL -o /tmp/bt.jar \
             "https://github.com/google/bundletool/releases/download/${BT_VERSION}/bundletool-all-${BT_VERSION}.jar"
-          echo "/tmp/bt.jar" >> $GITHUB_PATH
-          # Convenience wrapper.
           cat > /usr/local/bin/bundletool <<'EOF'
           #!/usr/bin/env bash
           exec java -jar /tmp/bt.jar "$@"
@@ -86,13 +83,15 @@ jobs:
             -alias androiddebugkey \
             -keyalg RSA -keysize 2048 -validity 10000 \
             -dname "CN=Android Debug,O=Android,C=US"
-          ls -l $HOME/.android/debug.keystore
 
       - name: Extract per-ABI APKs from AAB
         working-directory: gemma_keyboard
         run: |
+          set -e
           AAB=build/app/outputs/bundle/release/app-release.aab
           mkdir -p dist/apks
+          # Default mode produces an .apks zip containing per-ABI APKs in
+          # `splits/` plus split resources. We copy out the per-ABI APKs.
           bundletool build-apks \
             --bundle="$AAB" \
             --output=dist/apks/gemma-keyboard-perabi.apks \
@@ -100,14 +99,18 @@ jobs:
             --ks-pass=pass:android \
             --ks-key-alias=androiddebugkey \
             --key-pass=pass:android
-          # The .apks file is a zip containing the per-ABI APKs. Extract
-          # only the standalone ones and rename them.
           cd dist/apks
-          unzip -o gemma-keyboard-perabi.apks -d gemma-keyboard-perabi/
-          for f in gemma-keyboard-perabi/standalone/*.apk; do
+          unzip -oq gemma-keyboard-perabi.apks -d gemma-keyboard-perabi/
+          # splits/base-arm64_v8a.apk, base-armeabi_v7a.apk, base-x86_64.apk, etc.
+          for f in gemma-keyboard-perabi/splits/base-*.apk; do
             [ -f "$f" ] || continue
-            abi=$(basename "$f" .apk)
-            mv "$f" "gemma-keyboard-${abi}-release.apk"
+            name=$(basename "$f" .apk)
+            case "$name" in
+              base-master|base-armeabi|base-x86) continue ;;
+              base-armeabi_v7a|base-arm64_v8a|base-x86_64)
+                mv "$f" "gemma-keyboard-${name#base-}-release.apk"
+                ;;
+            esac
           done
           rm -rf gemma-keyboard-perabi/ gemma-keyboard-perabi.apks
           ls -lh
@@ -120,7 +123,7 @@ jobs:
              dist/apks/gemma-keyboard-universal-release.apk
           ls -lh dist/apks/
 
-      - name: Upload artifacts
+      - name: Upload APK artifacts
         uses: actions/upload-artifact@v4
         with:
           name: gemma-keyboard-apks
@@ -139,7 +142,7 @@ jobs:
   release:
     name: GitHub Release
     needs: build-apk
-    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
+    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
       - name: Download APK artifacts
@@ -157,7 +160,7 @@ jobs:
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          name: "Gemma AI Keyboard ${{ github.sha }}"
+          name: "Gemma AI Keyboard ${{ github.ref_name }}"
           generate_release_notes: true
           files: |
             dist/apks/*.apk
