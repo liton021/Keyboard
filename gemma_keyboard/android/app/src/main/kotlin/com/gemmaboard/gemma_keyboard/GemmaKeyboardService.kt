@@ -40,6 +40,7 @@ class GemmaKeyboardService : InputMethodService() {
         private const val TAG = "GemmaKeyboardService"
         const val TEXT_CHANNEL = "gemma_keyboard/text"
         const val AUDIO_CHANNEL = "gemma_keyboard/audio"
+        const val MODE_CHANNEL = "gemma_keyboard/mode"
         const val SAMPLE_RATE = 16000
         const val CHANNEL_CONFIG = AudioFormat.CHANNEL_IN_MONO
         const val AUDIO_FORMAT = AudioFormat.ENCODING_PCM_16BIT
@@ -57,17 +58,28 @@ class GemmaKeyboardService : InputMethodService() {
 
     override fun onCreate() {
         super.onCreate()
-        // Build a Flutter engine dedicated to the keyboard. The engine is
-        // created in onCreate so the Dart side is ready as soon as the
-        // InputMethodService is bound by the system.
-        flutterEngine = FlutterEngine(this).also { engine ->
-            engine.dartExecutor.executeDartEntrypoint(
-                DartExecutor.DartEntrypoint(
-                    FlutterInjector.instance().flutterLoader().findAppBundlePath(),
-                    "keyboardMain"
-                )
+        // Build a Flutter engine dedicated to the keyboard. We run the
+        // standard `main` entrypoint (the same one the host app uses)
+        // and have the Dart side ask the [MODE_CHANNEL] which widget tree
+        // to render. This avoids the need for a second Dart entrypoint
+        // (which the AOT tree-shaker would otherwise eliminate) and lets
+        // us reuse the host app's code and assets.
+        flutterEngine = FlutterEngine(this)
+        // Register the mode channel so the Dart side knows it is running
+        // inside the IME service.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, MODE_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "get" -> result.success("ime")
+                    else -> result.notImplemented()
+                }
+            }
+        flutterEngine.dartExecutor.executeDartEntrypoint(
+            DartExecutor.DartEntrypoint(
+                FlutterInjector.instance().flutterLoader().findAppBundlePath(),
+                "main"
             )
-        }
+        )
     }
 
     override fun onCreateInputView(): View {

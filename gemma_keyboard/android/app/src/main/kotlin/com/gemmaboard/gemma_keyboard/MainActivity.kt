@@ -8,11 +8,22 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
-    private val channel = "gemma_keyboard/main"
+    private val mainCh = "gemma_keyboard/main"
+    private val modeCh = "gemma_keyboard/mode"
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channel)
+
+        // Tell the Dart side we are the host app, not the IME.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, modeCh)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "get" -> result.success("host")
+                    else -> result.notImplemented()
+                }
+            }
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, mainCh)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "openImeSettings" -> {

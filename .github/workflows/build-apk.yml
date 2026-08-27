@@ -107,7 +107,10 @@ jobs:
           # call `extract-apks`. The result is a single standalone,
           # installable APK that contains the base manifest, base
           # resources, and the native libraries for that ABI only.
-          for abi in arm64_v8a armeabi_v7a x86_64; do
+          # NOTE: bundletool uses the dash form (e.g. arm64-v8a) in
+          # supportedAbis, not the underscore form.
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            tag=$(echo "$abi" | tr '-' '_')
             cat > spec.json <<EOF
           {
             "supportedAbis": ["$abi"],
@@ -118,17 +121,17 @@ jobs:
           EOF
             bundletool extract-apks \
               --apks=gemma-keyboard.apks \
-              --output-dir=perabi-$abi \
+              --output-dir=perabi-$tag \
               --device-spec=spec.json
             # extract-apks drops a single standalone.apk in the output dir.
-            if [ -f perabi-$abi/standalone.apk ]; then
-              mv perabi-$abi/standalone.apk "gemma-keyboard-${abi}-release.apk"
+            if [ -f perabi-$tag/standalone.apk ]; then
+              mv perabi-$tag/standalone.apk "gemma-keyboard-${tag}-release.apk"
             else
               echo "ERROR: no standalone.apk for $abi"
-              ls -la perabi-$abi/
+              ls -la perabi-$tag/
               exit 1
             fi
-            rm -rf perabi-$abi spec.json
+            rm -rf perabi-$tag spec.json
           done
           rm -f gemma-keyboard.apks
           ls -lh
