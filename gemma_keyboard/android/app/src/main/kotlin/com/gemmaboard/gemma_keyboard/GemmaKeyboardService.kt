@@ -83,12 +83,15 @@ class GemmaKeyboardService : InputMethodService() {
     }
 
     override fun onCreateInputView(): View {
-        // Wrap the FlutterView in a FrameLayout so we can control size and
-        // background; the OS needs explicit height hints via onComputeInsets().
+        // Wrap the FlutterView in a FrameLayout anchored to the bottom of
+        // the IME window. Without BOTTOM gravity, the FrameLayout sits at
+        // the top of the screen and our keyboard renders up there.
+        val heightPx = dp(280)
         val container = android.widget.FrameLayout(this).apply {
             layoutParams = android.widget.FrameLayout.LayoutParams(
                 android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
-                dp(280)
+                heightPx,
+                android.view.Gravity.BOTTOM
             )
             setBackgroundColor(0xFF1B1B1F.toInt())
         }
@@ -114,13 +117,21 @@ class GemmaKeyboardService : InputMethodService() {
 
     override fun onComputeInsets(outInsets: Insets) {
         super.onComputeInsets(outInsets)
-        val h = dp(280)
-        outInsets.contentTopInsets = outInsets.visibleTopInsets + h
+        val screenHeight = resources.displayMetrics.heightPixels
+        val keyboardHeight = dp(280)
+        // The IME window sits on top of the app window. We want the OS
+        // to think our visible content starts at (screenHeight - keyboardHeight)
+        // and that everything below that line is the keyboard.
+        val top = screenHeight - keyboardHeight
+        outInsets.contentTopInsets = top
+        outInsets.visibleTopInsets = top
         outInsets.touchableInsets = Insets.TOUCHABLE_INSETS_REGION
-        outInsets.touchableRegion.set(0, 0, resources.displayMetrics.widthPixels, h)
+        outInsets.touchableRegion.set(0, top, resources.displayMetrics.widthPixels, screenHeight)
     }
 
     override fun onEvaluateFullscreenMode(): Boolean = false
+
+    override fun onEvaluateInputViewShown(): Boolean = true
 
     override fun onStartInputView(editorInfo: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(editorInfo, restarting)
