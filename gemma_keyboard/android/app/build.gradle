@@ -1,0 +1,60 @@
+plugins {
+    id "com.android.application"
+    id "kotlin-android"
+    // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
+    id "dev.flutter.flutter-gradle-plugin"
+}
+
+android {
+    namespace = "com.gemmaboard.gemma_keyboard"
+    compileSdk = 35
+    ndkVersion = flutter.ndkVersion
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+        coreLibraryDesugaringEnabled = true
+    }
+
+    kotlinOptions {
+        jvmTarget = "17"
+    }
+
+    defaultConfig {
+        applicationId = "com.gemmaboard.gemma_keyboard"
+        // 23 (Android 6.0) - required by Flutter plus covers >99% of devices.
+        minSdk = 23
+        targetSdk = 34
+        versionCode = flutter.versionCode
+        versionName = flutter.versionName
+    }
+
+    // Limit ABIs we ship. Most users are on arm64-v8a; armeabi-v7a covers
+    // older 32-bit devices; x86_64 is rarely needed and adds ~12 MB.
+    // Split-per-abi builds will produce one APK per ABI.
+    splits {
+        abi {
+            enable false
+        }
+    }
+
+    buildTypes {
+        release {
+            // Sign with debug keys so `flutter build apk` works out of the box.
+            signingConfig = signingConfigs.debug
+            // Aggressive shrinking. R8 + resource shrinker together typically
+            // halve the release APK size of a Flutter app.
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
+        }
+    }
+}
+
+flutter {
+    source = "../.."
+}
+
+dependencies {
+    coreLibraryDesugaring "com.android.tools:desugar_jdk_libs:2.1.4"
+}

@@ -1,0 +1,113 @@
+name: Build Gemma AI Keyboard
+
+on:
+  push:
+    branches: [ main, master, session/** ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: write   # needed for softprops/action-gh-release
+
+jobs:
+  build-apk:
+    name: Build and release APKs
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.27.1
+          cache: true
+
+      - name: Show toolchain
+        run: |
+          java -version
+          flutter --version
+          flutter doctor -v 2>&1 | head -40
+
+      - name: Pub get
+        working-directory: gemma_keyboard
+        run: flutter pub get
+
+      - name: Analyze
+        working-directory: gemma_keyboard
+        run: flutter analyze
+
+      # Build split APKs (one per ABI) for the smallest per-device download.
+      - name: Build split-per-abi release APKs
+        working-directory: gemma_keyboard
+        run: flutter build apk --release --split-per-abi --target-platform android-arm,android-arm64,android-x64
+
+      # Also build an AAB for Play Store distribution.
+      - name: Build release App Bundle
+        working-directory: gemma_keyboard
+        run: flutter build appbundle --release
+
+      - name: List build outputs
+        run: |
+          echo "=== APK ===" && ls -lh gemma_keyboard/build/app/outputs/flutter-apk/
+          echo "=== AAB ===" && ls -lh gemma_keyboard/build/app/outputs/bundle/release/
+
+      - name: Rename APKs for release
+        run: |
+          cd gemma_keyboard/build/app/outputs/flutter-apk
+          for f in app-*-release.apk; do
+            [ -f "$f" ] || continue
+            abi=$(echo "$f" | sed -E 's/app-(.*)-release\.apk/\1/')
+            mv "$f" "gemma-keyboard-${abi}-release.apk"
+          done
+          ls -lh
+
+      - name: Upload split APKs as artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: gemma-keyboard-apks
+          path: |
+            gemma_keyboard/build/app/outputs/flutter-apk/gemma-keyboard-*-release.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload AAB as artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: gemma-keyboard-aab
+          path: gemma_keyboard/build/app/outputs/bundle/release/app-release.aab
+          if-no-files-found: error
+          retention-days: 30
+
+  release:
+    name: GitHub Release
+    needs: build-apk
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: gemma-keyboard-apks
+          path: dist/apks
+
+      - name: List APKs
+        run: ls -lh dist/apks/
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: "Gemma AI Keyboard ${{ github.sha }}"
+          generate_release_notes: true
+          files: |
+            dist/apks/*.apk
