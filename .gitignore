@@ -1,0 +1,18 @@
+# Build artifacts
+gemma_keyboard/build/
+gemma_keyboard/.dart_tool/
+gemma_keyboard/.flutter-plugins
+gemma_keyboard/.flutter-plugins-dependencies
+gemma_keyboard/android/.gradle/
+gemma_keyboard/android/local.properties
+gemma_keyboard/android/captures/
+gemma_keyboard/android/gradle.properties
+gemma_keyboard/android/.idea/
+gemma_keyboard/.idea/
+gemma_keyboard/android/app/release/
+gemma_keyboard/android/app/debug/
+*.iml
+.DS_Store
+
+# Toolchain (this sandbox only)
+.envrc
