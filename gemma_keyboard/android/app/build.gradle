@@ -7,7 +7,7 @@ plugins {
 
 android {
     namespace = "com.gemmaboard.gemma_keyboard"
-    compileSdk = 34
+    compileSdk = 35
     ndkVersion = flutter.ndkVersion
 
     compileOptions {

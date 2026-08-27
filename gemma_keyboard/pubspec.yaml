@@ -18,8 +18,6 @@ dependencies:
   shared_preferences: ^2.3.3
   # Permission handling for the microphone.
   permission_handler: ^11.3.1
-  # Audio capture (used on the settings preview; the IME service uses the native mic).
-  record: ^5.1.2
   cupertino_icons: ^1.0.8
 
 dev_dependencies:
