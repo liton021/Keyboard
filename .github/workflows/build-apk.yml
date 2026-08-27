@@ -91,29 +91,46 @@ jobs:
           set -e
           AAB=build/app/outputs/bundle/release/app-release.aab
           mkdir -p dist/apks
-          # Default mode produces an .apks zip containing per-ABI APKs in
-          # `splits/` plus split resources. We copy out the per-ABI APKs.
+          # Step 1: build the .apks archive. This produces a zip with
+          # per-ABI splits in `splits/` plus a base-master.apk and split
+          # resources, but the splits are NOT installable on their own.
           bundletool build-apks \
             --bundle="$AAB" \
-            --output=dist/apks/gemma-keyboard-perabi.apks \
+            --output=dist/apks/gemma-keyboard.apks \
             --ks=$HOME/.android/debug.keystore \
             --ks-pass=pass:android \
             --ks-key-alias=androiddebugkey \
             --key-pass=pass:android
           cd dist/apks
-          unzip -oq gemma-keyboard-perabi.apks -d gemma-keyboard-perabi/
-          # splits/base-arm64_v8a.apk, base-armeabi_v7a.apk, base-x86_64.apk, etc.
-          for f in gemma-keyboard-perabi/splits/base-*.apk; do
-            [ -f "$f" ] || continue
-            name=$(basename "$f" .apk)
-            case "$name" in
-              base-master|base-armeabi|base-x86) continue ;;
-              base-armeabi_v7a|base-arm64_v8a|base-x86_64)
-                mv "$f" "gemma-keyboard-${name#base-}-release.apk"
-                ;;
-            esac
+
+          # Step 2: for each ABI we care about, build a device-spec and
+          # call `extract-apks`. The result is a single standalone,
+          # installable APK that contains the base manifest, base
+          # resources, and the native libraries for that ABI only.
+          for abi in arm64_v8a armeabi_v7a x86_64; do
+            cat > spec.json <<EOF
+          {
+            "supportedAbis": ["$abi"],
+            "sdkVersion": 23,
+            "screenDensity": 480,
+            "supportedLocales": ["en"]
+          }
+          EOF
+            bundletool extract-apks \
+              --apks=gemma-keyboard.apks \
+              --output-dir=perabi-$abi \
+              --device-spec=spec.json
+            # extract-apks drops a single standalone.apk in the output dir.
+            if [ -f perabi-$abi/standalone.apk ]; then
+              mv perabi-$abi/standalone.apk "gemma-keyboard-${abi}-release.apk"
+            else
+              echo "ERROR: no standalone.apk for $abi"
+              ls -la perabi-$abi/
+              exit 1
+            fi
+            rm -rf perabi-$abi spec.json
           done
-          rm -rf gemma-keyboard-perabi/ gemma-keyboard-perabi.apks
+          rm -f gemma-keyboard.apks
           ls -lh
 
       - name: Copy fat APK
