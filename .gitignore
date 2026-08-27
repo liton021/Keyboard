@@ -6,7 +6,6 @@ gemma_keyboard/.flutter-plugins-dependencies
 gemma_keyboard/android/.gradle/
 gemma_keyboard/android/local.properties
 gemma_keyboard/android/captures/
-gemma_keyboard/android/gradle.properties
 gemma_keyboard/android/.idea/
 gemma_keyboard/.idea/
 gemma_keyboard/android/app/release/
