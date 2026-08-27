@@ -113,7 +113,6 @@ class GemmaKeyboardService : InputMethodService() {
     override fun onStartInputView(editorInfo: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(editorInfo, restarting)
         textChannel?.invokeMethod("onStartInput", mapOf(
-            "packageName" to currentInputBinding?.inputConnection?.let { it::class.java.simpleName },
             "hint" to editorInfo?.hintText?.toString(),
             "inputType" to (editorInfo?.inputType ?: 0)
         ))
