@@ -73,6 +73,17 @@ flutter build apk --release
 adb install build/app/outputs/flutter-apk/app-release.apk
 ```
 
+### Build via GitHub Actions
+
+The repo includes a workflow at `.github/workflows/build-apk.yml` that builds
+both debug and release APKs on every push. The latest successful run uploads
+the APKs as artifacts:
+
+- `gemma-keyboard-debug` — `app-debug.apk`
+- `gemma-keyboard-release` — `app-release.apk`
+
+Download them from the Actions run page.
+
 ### First-run setup on the device
 
 1. Open **Gemma AI Keyboard** from the launcher.
