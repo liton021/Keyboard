@@ -22,17 +22,31 @@ android {
 
     defaultConfig {
         applicationId = "com.gemmaboard.gemma_keyboard"
-        // 23 (Android 6.0) - required by flutter plus covers >99% of devices.
+        // 23 (Android 6.0) - required by Flutter plus covers >99% of devices.
         minSdk = 23
         targetSdk = 34
         versionCode = flutter.versionCode
         versionName = flutter.versionName
     }
 
+    // Limit ABIs we ship. Most users are on arm64-v8a; armeabi-v7a covers
+    // older 32-bit devices; x86_64 is rarely needed and adds ~12 MB.
+    // Split-per-abi builds will produce one APK per ABI.
+    splits {
+        abi {
+            enable false
+        }
+    }
+
     buildTypes {
         release {
             // Sign with debug keys so `flutter build apk` works out of the box.
             signingConfig = signingConfigs.debug
+            // Aggressive shrinking. R8 + resource shrinker together typically
+            // halve the release APK size of a Flutter app.
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
         }
     }
 }
