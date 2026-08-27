@@ -74,6 +74,20 @@ jobs:
           chmod +x /usr/local/bin/bundletool
           bundletool version
 
+      # Generate the debug keystore that the Flutter project's signingConfig
+      # points at. bundletool needs the same keystore to re-sign extracted
+      # APKs.
+      - name: Generate debug keystore
+        run: |
+          mkdir -p $HOME/.android
+          keytool -genkey -v \
+            -keystore $HOME/.android/debug.keystore \
+            -storepass android -keypass android \
+            -alias androiddebugkey \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US"
+          ls -l $HOME/.android/debug.keystore
+
       - name: Extract per-ABI APKs from AAB
         working-directory: gemma_keyboard
         run: |
