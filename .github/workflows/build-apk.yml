@@ -2,7 +2,7 @@ name: Build Gemma AI Keyboard
 
 on:
   push:
-    branches: [ main, master, session/** ]
+    branches: [ main, master ]
   pull_request:
     branches: [ main, master ]
   workflow_dispatch:
@@ -14,7 +14,7 @@ jobs:
   build-apk:
     name: Build and release APKs
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
 
     steps:
       - name: Checkout
@@ -47,42 +47,75 @@ jobs:
         working-directory: gemma_keyboard
         run: flutter analyze
 
-      # Build split APKs (one per ABI) for the smallest per-device download.
-      - name: Build split-per-abi release APKs
-        working-directory: gemma_keyboard
-        run: flutter build apk --release --split-per-abi --target-platform android-arm,android-arm64,android-x64
-
-      # Also build an AAB for Play Store distribution.
+      # Build the App Bundle. R8 + per-ABI splitting via the AAB path does
+      # not hit the "Already watching path" bug that breaks
+      # `flutter build apk --split-per-abi` in Flutter 3.27.x.
       - name: Build release App Bundle
         working-directory: gemma_keyboard
         run: flutter build appbundle --release
 
+      # Also build a single fat APK (R8 shrunk, all ABIs). Smaller than
+      # the per-ABI APKs combined, useful as a quick-install option.
+      - name: Build fat release APK
+        working-directory: gemma_keyboard
+        run: flutter build apk --release
 
-      - name: List build outputs
+      - name: Install bundletool
         run: |
-          echo "=== APK ===" && ls -lh gemma_keyboard/build/app/outputs/flutter-apk/
-          echo "=== AAB ===" && ls -lh gemma_keyboard/build/app/outputs/bundle/release/
+          BT_VERSION="1.18.1"
+          curl -fsSL -o /tmp/bt.jar \
+            "https://github.com/google/bundletool/releases/download/${BT_VERSION}/bundletool-all-${BT_VERSION}.jar"
+          echo "/tmp/bt.jar" >> $GITHUB_PATH
+          # Convenience wrapper.
+          cat > /usr/local/bin/bundletool <<'EOF'
+          #!/usr/bin/env bash
+          exec java -jar /tmp/bt.jar "$@"
+          EOF
+          chmod +x /usr/local/bin/bundletool
+          bundletool version
 
-      - name: Rename APKs for release
+      - name: Extract per-ABI APKs from AAB
+        working-directory: gemma_keyboard
         run: |
-          cd gemma_keyboard/build/app/outputs/flutter-apk
-          for f in app-*-release.apk; do
+          AAB=build/app/outputs/bundle/release/app-release.aab
+          mkdir -p dist/apks
+          bundletool build-apks \
+            --bundle="$AAB" \
+            --output=dist/apks/gemma-keyboard-perabi.apks \
+            --connected-device \
+            --ks=$HOME/.android/debug.keystore \
+            --ks-pass=pass:android \
+            --ks-key-alias=androiddebugkey \
+            --key-pass=pass:android
+          # The .apks file is a zip containing the per-ABI APKs. Extract
+          # only the standalone ones and rename them.
+          cd dist/apks
+          unzip -o gemma-keyboard-perabi.apks -d gemma-keyboard-perabi/
+          for f in gemma-keyboard-perabi/standalone/*.apk; do
             [ -f "$f" ] || continue
-            abi=$(echo "$f" | sed -E 's/app-(.*)-release\.apk/\1/')
+            abi=$(basename "$f" .apk)
             mv "$f" "gemma-keyboard-${abi}-release.apk"
           done
+          rm -rf gemma-keyboard-perabi/ gemma-keyboard-perabi.apks
           ls -lh
 
-      - name: Upload split APKs as artifacts
+      - name: Copy fat APK
+        working-directory: gemma_keyboard
+        run: |
+          mkdir -p dist/apks
+          cp build/app/outputs/flutter-apk/app-release.apk \
+             dist/apks/gemma-keyboard-universal-release.apk
+          ls -lh dist/apks/
+
+      - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
           name: gemma-keyboard-apks
-          path: |
-            gemma_keyboard/build/app/outputs/flutter-apk/gemma-keyboard-*-release.apk
+          path: gemma_keyboard/dist/apks/*.apk
           if-no-files-found: error
           retention-days: 30
 
-      - name: Upload AAB as artifact
+      - name: Upload AAB
         uses: actions/upload-artifact@v4
         with:
           name: gemma-keyboard-aab
@@ -96,14 +129,17 @@ jobs:
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
     runs-on: ubuntu-latest
     steps:
-      - name: Download artifacts
+      - name: Download APK artifacts
         uses: actions/download-artifact@v4
         with:
           name: gemma-keyboard-apks
           path: dist/apks
 
-      - name: List APKs
-        run: ls -lh dist/apks/
+      - name: Download AAB
+        uses: actions/download-artifact@v4
+        with:
+          name: gemma-keyboard-aab
+          path: dist/aab
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
@@ -112,3 +148,4 @@ jobs:
           generate_release_notes: true
           files: |
             dist/apks/*.apk
+            dist/aab/*.aab
