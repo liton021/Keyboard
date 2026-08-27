@@ -69,20 +69,36 @@ You need Flutter 3.27+ and JDK 17. The Android SDK is fetched automatically by
 ```bash
 cd gemma_keyboard
 flutter pub get
-flutter build apk --release
-adb install build/app/outputs/flutter-apk/app-release.apk
+# Per-ABI release APKs (smallest per-device download).
+flutter build apk --release --split-per-abi
+# Or a Play-Store ready App Bundle (also R8 shrunk, per-ABI at install time).
+flutter build appbundle --release
+adb install build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
 ```
 
 ### Build via GitHub Actions
 
-The repo includes a workflow at `.github/workflows/build-apk.yml` that builds
-both debug and release APKs on every push. The latest successful run uploads
-the APKs as artifacts:
+The workflow at `.github/workflows/build-apk.yml` runs on every push to `main`
+and produces three release artifacts:
 
-- `gemma-keyboard-debug` — `app-debug.apk`
-- `gemma-keyboard-release` — `app-release.apk`
+| Artifact | Size (R8 + split) | What it is |
+|---|---|---|
+| `gemma-keyboard-arm64_v8a-release.apk` | ~15 MB | Modern 64-bit phones |
+| `gemma-keyboard-armeabi_v7a-release.apk` | ~13 MB | Older 32-bit phones |
+| `gemma-keyboard-x86_64-release.apk` | ~16 MB | Chromebook / emulator |
+| `gemma-keyboard-universal-release.apk` | ~45 MB | All ABIs in one file |
+| `app-release.aab` | ~21 MB | Play Store upload |
 
-Download them from the Actions run page.
+The split-per-ABI APKs are extracted from the AAB via `bundletool` because
+`flutter build apk --split-per-abi` in Flutter 3.27 has a file-watcher bug
+when combined with R8 code shrinking. The AAB path is the canonical way to
+ship R8-shrunk, per-ABI APKs.
+
+To publish a GitHub Release, push a tag:
+```bash
+git tag v0.1.0
+git push origin v0.1.0
+```
 
 ### First-run setup on the device
 
