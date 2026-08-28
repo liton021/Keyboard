@@ -16,6 +16,8 @@ jobs:
     name: Build and release APKs
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    env:
+      FLUTTER_BUILD_DISABLE_FILE_WATCHER: "true"
 
     steps:
       - name: Checkout
