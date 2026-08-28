@@ -74,6 +74,19 @@ jobs:
           chmod +x /usr/local/bin/bundletool
           bundletool version
 
+      - name: Generate debug keystore
+        run: |
+          mkdir -p $HOME/.android
+          keytool -genkeypair -v \
+            -keystore $HOME/.android/debug.keystore \
+            -storepass android \
+            -keypass android \
+            -alias androiddebugkey \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US"
+
       - name: Extract per-ABI APKs from AAB
         working-directory: gemma_keyboard
         run: |
