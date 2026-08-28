@@ -5,14 +5,6 @@ import 'keyboard/keyboard_view.dart';
 import 'keyboard/keyboard_controller.dart';
 import 'services/settings_store.dart';
 
-/// Single entrypoint used by BOTH the host app and the IME service.
-///
-/// At runtime, the Dart code asks the native side which "mode" it is in
-/// via the [ModeChannel]. The native InputMethodService sets the channel
-/// to "ime" before executing this entrypoint; the host MainActivity leaves
-/// it as "host". This avoids the need for a second Dart entrypoint (which
-/// the AOT tree-shaker would otherwise eliminate) and keeps the keyboard
-/// UI reachable from a single bundle.
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   const modeCh = MethodChannel('gemma_keyboard/mode');
@@ -21,8 +13,6 @@ void main() async {
     final m = await modeCh.invokeMethod<String>('get');
     if (m != null) mode = m;
   } catch (_) {
-    // Not running inside an InputMethodService or the host activity has
-    // not registered the channel yet; fall back to host mode.
   }
 
   if (mode == 'ime') {
@@ -32,7 +22,6 @@ void main() async {
   }
 }
 
-/// Host-app widget (settings + test field).
 class GemmaKeyboardApp extends StatelessWidget {
   const GemmaKeyboardApp({super.key});
 
@@ -53,10 +42,6 @@ class GemmaKeyboardApp extends StatelessWidget {
   }
 }
 
-/// Widget tree rendered inside the InputMethodService. Wraps the
-/// keyboard in a minimal MaterialApp so it gets the right text direction
-/// and theme. Loads settings synchronously before first build so the API
-/// key is available immediately when the user taps the mic.
 class _KeyboardHostApp extends StatefulWidget {
   const _KeyboardHostApp();
   @override
@@ -88,18 +73,39 @@ class _KeyboardHostAppState extends State<_KeyboardHostApp> {
   Widget build(BuildContext context) {
     if (_error != null) {
       return Material(
-        color: const Color(0xFF101014),
-        child: Center(
-          child: Text('Error: $_error', style: const TextStyle(color: Colors.white)),
+        color: const Color(0xFF1F1F1F),
+        child: SizedBox(
+          height: 48,
+          child: Center(
+            child: Text(
+              _error!,
+              style: const TextStyle(color: Colors.white70, fontSize: 12),
+            ),
+          ),
         ),
       );
     }
     if (_controller == null) {
-      return const Material(color: Color(0xFF101014), child: SizedBox.shrink());
+      return const SizedBox.shrink();
     }
     return MaterialApp(
       debugShowCheckedModeBanner: false,
-      theme: ThemeData.dark(useMaterial3: true),
+      color: Colors.transparent,
+      theme: ThemeData.light(useMaterial3: true).copyWith(
+        canvasColor: Colors.transparent,
+        scaffoldBackgroundColor: Colors.transparent,
+      ),
+      darkTheme: ThemeData.dark(useMaterial3: true).copyWith(
+        canvasColor: Colors.transparent,
+        scaffoldBackgroundColor: Colors.transparent,
+      ),
+      themeMode: ThemeMode.system,
+      builder: (context, child) {
+        return Align(
+          alignment: Alignment.bottomCenter,
+          child: child ?? const SizedBox.shrink(),
+        );
+      },
       home: KeyboardView(controller: _controller!),
     );
   }

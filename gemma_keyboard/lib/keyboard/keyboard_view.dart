@@ -52,6 +52,7 @@ class _KeyboardViewState extends State<KeyboardView> {
         top: false,
         child: Column(
           mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.end,
           children: [
             _buildInterimBar(),
             _buildRows(),
