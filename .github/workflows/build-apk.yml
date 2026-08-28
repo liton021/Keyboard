@@ -117,11 +117,7 @@ jobs:
             bundletool extract-apks \
               --apks=dist/apks/gemma-keyboard-perabi.apks \
               --device-spec="$spec" \
-              --output-dir=dist/apks/extract \
-              --ks="$KS" \
-              --ks-pass=pass:android \
-              --ks-key-alias=androiddebugkey \
-              --key-pass=pass:android
+              --output-dir=dist/apks/extract
             mv dist/apks/extract/*.apk "dist/apks/gemma-keyboard-${abi}-release.apk"
             rm -rf dist/apks/extract "$spec"
           done
