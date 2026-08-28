@@ -180,7 +180,7 @@ class FlashKeyboardService : InputMethodService() {
     override fun onComputeInsets(outInsets: Insets) {
         super.onComputeInsets(outInsets)
         val loc = IntArray(2)
-        (container ?: inputView)?.getLocationInWindow(loc)
+        container?.getLocationInWindow(loc)
         val topInWindow = loc[1]
         val containerH = container?.height ?: 0
         // WRAP_CONTENT window sits at the bottom → top is 0 and the
@@ -218,7 +218,7 @@ class FlashKeyboardService : InputMethodService() {
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
-        applyKeyboardHeight(container ?: inputView)
+        applyKeyboardHeight(container)
         flutterEngine.lifecycleChannel.appIsResumed()
         textChannel?.invokeMethod(
             "onStartInput",
