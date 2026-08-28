@@ -103,7 +103,7 @@ jobs:
             --ks-key-alias=androiddebugkey \
             --key-pass=pass:android
           for abi in arm64-v8a armeabi-v7a x86_64; do
-            spec=$(mktemp)
+            spec=$(mktemp --suffix=.json)
             cat > "$spec" <<EOF
           {
             "supportedAbis": ["$abi"],
