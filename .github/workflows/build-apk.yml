@@ -92,23 +92,41 @@ jobs:
         run: |
           AAB=build/app/outputs/bundle/release/app-release.aab
           mkdir -p dist/apks
+          KS=$HOME/.android/debug.keystore
+          # Build the signed .apks container, then extract one standalone
+          # (fully installable, single-ABI) APK per target architecture
+          # using a device-spec. Without a device spec, bundletool emits
+          # configuration *splits* (splits/), not standalone APKs.
           bundletool build-apks \
             --bundle="$AAB" \
             --output=dist/apks/gemma-keyboard-perabi.apks \
-            --ks=$HOME/.android/debug.keystore \
+            --ks="$KS" \
             --ks-pass=pass:android \
             --ks-key-alias=androiddebugkey \
             --key-pass=pass:android
-          # The .apks file is a zip containing the per-ABI APKs. Extract
-          # only the standalone ones and rename them.
-          cd dist/apks
-          unzip -o gemma-keyboard-perabi.apks -d gemma-keyboard-perabi/
-          for f in gemma-keyboard-perabi/standalone/*.apk; do
-            [ -f "$f" ] || continue
-            abi=$(basename "$f" .apk)
-            mv "$f" "gemma-keyboard-${abi}-release.apk"
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            spec=$(mktemp)
+            cat > "$spec" <<EOF
+          {
+            "supportedAbis": ["$abi"],
+            "supportedLocales": ["en"],
+            "screenDensity": 420,
+            "sdkVersion": 23
+          }
+          EOF
+            bundletool extract-apks \
+              --apks=dist/apks/gemma-keyboard-perabi.apks \
+              --device-spec="$spec" \
+              --output-dir=dist/apks/extract \
+              --ks="$KS" \
+              --ks-pass=pass:android \
+              --ks-key-alias=androiddebugkey \
+              --key-pass=pass:android
+            mv dist/apks/extract/*.apk "dist/apks/gemma-keyboard-${abi}-release.apk"
+            rm -rf dist/apks/extract "$spec"
           done
-          rm -rf gemma-keyboard-perabi/ gemma-keyboard-perabi.apks
+          rm -f dist/apks/gemma-keyboard-perabi.apks
+          ls -lh dist/apks/
           ls -lh
 
       - name: Copy fat APK
