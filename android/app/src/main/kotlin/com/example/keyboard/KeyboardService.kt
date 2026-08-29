@@ -126,10 +126,12 @@ class KeyboardService : InputMethodService() {
         }
     }
 
-    // We provide our own layout; the system-drawn IME switcher button that
-    // Android otherwise places over the bottom-right corner of our keys is
-    // not wanted (Gboard-style: no switcher, clean corner).
-    override fun shouldOfferSwitchingToNextInputMethod(): Boolean = false
+    // NOTE: the globe-ish "IME switcher" button Android sometimes draws in the
+    // bottom-right is SYSTEM-drawn (nav-bar level): it appears when the device
+    // setting for it is on AND multiple IMEs are enabled. IMEs cannot remove
+    // it — InputMethodService.shouldOfferSwitchingToNextInputMethod() is
+    // `final` on SDK 36. Gboard handles it by reserving a bottom bar for it;
+    // we do the same with the BREATH_BAR strip below the keys.
 
     override fun onFinishInput() {
         super.onFinishInput()
@@ -169,8 +171,10 @@ class KeyboardService : InputMethodService() {
             )
         }
         root.addView(bottomRow())
-        // Gboard-style "breathing" strip: keeps the keys off the screen
-        // edge (and the system switcher zone) with some air below them.
+        // Gboard-style "breathing" strip: keeps the keys off the screen edge
+        // and gives the system-drawn IME switcher button (bottom-right, when
+        // the device setting shows it) its own strip instead of overlapping
+        // the keys — exactly what Gboard's bottom bar does.
         root.addView(View(this).apply {
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(BREATH_BAR_DP)
@@ -448,7 +452,7 @@ class KeyboardService : InputMethodService() {
         const val BOTTOM_ROW_DP = 66
         const val ROW_GAP_DP = 4
         const val KEY_MARGIN_DP = 2
-        const val BREATH_BAR_DP = 16
+        const val BREATH_BAR_DP = 36
         const val BACKSPACE_START_MS = 400L
         const val BACKSPACE_REPEAT_MS = 55L
     }
