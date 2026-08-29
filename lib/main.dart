@@ -113,17 +113,20 @@ class _SettingsScreenState extends State<SettingsScreen>
 
   Future<void> _saveHaptics(bool value) async {
     setState(() => _haptics = value);
-    await SharedPreferences.getInstance().setBool(kPrefHaptics, value);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(kPrefHaptics, value);
   }
 
   Future<void> _saveSound(bool value) async {
     setState(() => _sound = value);
-    await SharedPreferences.getInstance().setBool(kPrefSound, value);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(kPrefSound, value);
   }
 
   Future<void> _saveTheme(String value) async {
     setState(() => _theme = value);
-    await SharedPreferences.getInstance().setString(kPrefTheme, value);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(kPrefTheme, value);
   }
 
   @override
