@@ -5,7 +5,10 @@ import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Typeface
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.text.InputType
+import android.util.Log
 import android.util.TypedValue
 import android.view.View
 import android.widget.Button
@@ -13,6 +16,7 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import java.io.File
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -127,6 +131,22 @@ class GeminiSettingsActivity : Activity() {
     }
 
     private fun readCurrent(): Pair<String, String> {
+        // 1) The plain file a previous save wrote (the same one the keyboard
+        //    reads first).
+        try {
+            val f = File(filesDir, KeyboardService.GEMINI_KEYS_FILE)
+            if (f.exists()) {
+                val lines = f.readLines()
+                val k = if (lines.isNotEmpty()) lines[0].trim() else ""
+                val m = if (lines.size > 1) lines[1].trim() else ""
+                if (k.isNotEmpty()) {
+                    return k to (if (m.isNotEmpty()) m else GeminiApi.DEFAULT_MODEL_ID)
+                }
+            }
+        } catch (t: Throwable) {
+            // fall through to prefs
+        }
+        // 2) Prefs (e.g. saved from the Flutter app).
         val prefs = getSharedPreferences("${packageName}_preferences", Context.MODE_PRIVATE)
         val key = prefs.getString("flutter.${KeyboardService.kPrefGeminiKey}", null)
             ?: prefs.getString(KeyboardService.kPrefGeminiKey, null)
@@ -203,17 +223,37 @@ class GeminiSettingsActivity : Activity() {
         val existing = prefs.getString("flutter.${KeyboardService.kPrefModels}", null)
             ?: prefs.getString(KeyboardService.kPrefModels, null)
         val modelsJson = buildModelsJson(existing, model)
-        // Write BOTH the flutter.-prefixed and bare names (the Flutter plugin
-        // prefixes keys; the keyboard tries both), and commit() = synchronous
-        // disk write, so the key is on disk the moment we return to the IME.
+        // Prefs: write BOTH the flutter.-prefixed and bare names (the Flutter
+        // plugin prefixes keys; the keyboard tries both), commit() = sync.
         prefs.edit()
             .putString("flutter.${KeyboardService.kPrefGeminiKey}", key)
             .putString(KeyboardService.kPrefGeminiKey, key)
             .putString("flutter.${KeyboardService.kPrefModels}", modelsJson)
             .putString(KeyboardService.kPrefModels, modelsJson)
             .commit()
-        toast("Saved — try the mic")
-        finish()
+        // The plain file the keyboard reads first: synchronous, direct, no
+        // SharedPreferences caching anywhere in between.
+        val keysFile = File(filesDir, KeyboardService.GEMINI_KEYS_FILE)
+        try {
+            keysFile.writeText("$key\n$model\n")
+        } catch (t: Throwable) {
+            Log.e("GeminiSettings", "key file write failed", t)
+        }
+        // Verify what we just wrote so the user sees proof right here.
+        val verified = try {
+            val lines = keysFile.readLines()
+            lines.isNotEmpty() && lines[0].trim() == key
+        } catch (t: Throwable) {
+            false
+        }
+        statusText.visibility = View.VISIBLE
+        statusText.text = if (verified) {
+            "Saved ✓ — key verified (${key.length} chars, model $model)"
+        } else {
+            "Saved to settings storage — if the mic still says no key, retry"
+        }
+        toast("Saved — go back and tap the mic")
+        Handler(Looper.getMainLooper()).postDelayed({ finish() }, 1500)
     }
 
     private fun testKey() {
