@@ -3,18 +3,23 @@ description: "OneLiton Keyboard - a system-wide Android keyboard (IME) shipped a
 publish_to: "none"
 version: 1.0.0+1
 
+# Toolchain compatibility (verified 2026-08-29, see README "Toolchain
+# compatibility" and scripts/check_toolchain.sh):
+#   - Dart ^3.9.0  =>  Flutter 3.35+ (current stables: 3.44.x / 3.47.x)
+#   - shared_preferences 2.5.x requires Dart ^3.9.0 / Flutter >=3.35.0
+#   - flutter_lints 6.x (dev-only)
 environment:
-  sdk: ">=3.5.0 <4.0.0"
+  sdk: ^3.9.0
 
 dependencies:
   flutter:
     sdk: flutter
-  shared_preferences: ^2.3.2
+  shared_preferences: ^2.5.0
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
-  flutter_lints: ^3.0.0
+  flutter_lints: ^6.0.0
 
 flutter:
   uses-material-design: true
