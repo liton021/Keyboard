@@ -504,7 +504,7 @@ class KeyboardService : InputMethodService() {
         }
         val (apiKey, modelId) = loadGeminiConfig()
         if (apiKey.isBlank()) {
-            showVoiceStatus("Add your Gemini API key in the OneLiton app")
+            showVoiceStatus("No Gemini key found — add it in the OneLiton app")
             return
         }
         try {
@@ -648,7 +648,15 @@ class KeyboardService : InputMethodService() {
     private fun fmtTime(totalSeconds: Long): String =
         "${totalSeconds / 60}:${(totalSeconds % 60).toString().padStart(2, '0')}"
 
-    /** (API key, model id) from the prefs the Flutter app writes. */
+    /**
+     * (API key, model id) from the prefs the Flutter app writes.
+     *
+     * The shared_preferences plugin prefixes keys ("flutter.*"); if the known
+     * names miss (different plugin version, different process in-memory copy,
+     * …), fall back to scanning the file for anything that looks like a
+     * Gemini key / model list, and finally to reading the XML straight from
+     * disk.
+     */
     private fun loadGeminiConfig(): Pair<String, String> {
         var apiKey = ""
         var defaultModel: String? = null
@@ -656,12 +664,46 @@ class KeyboardService : InputMethodService() {
         try {
             val prefs =
                 getSharedPreferences("${packageName}_preferences", Context.MODE_PRIVATE)
-            apiKey = prefs.getString(
-                "flutter.$kPrefGeminiKey", prefs.getString(kPrefGeminiKey, "")
-            ) ?: ""
-            val raw = prefs.getString(
-                "flutter.$kPrefModels", prefs.getString(kPrefModels, null)
-            )
+            apiKey = prefs.getString("flutter.$kPrefGeminiKey", null)
+                ?: prefs.getString(kPrefGeminiKey, null)
+                ?: ""
+            if (apiKey.isBlank()) {
+                for ((name, value) in prefs.all) {
+                    if (value is String && value.length >= 20 &&
+                        (name.contains("gemini", ignoreCase = true) ||
+                            value.trimStart().startsWith("AIza"))
+                    ) {
+                        apiKey = value
+                        Log.w(TAG, "gemini key found under unexpected pref: $name")
+                        break
+                    }
+                }
+            }
+            if (apiKey.isBlank()) {
+                apiKey = prefsFromDisk("flutter.$kPrefGeminiKey")
+                    ?: prefsFromDisk(kPrefGeminiKey) ?: ""
+                if (!apiKey.isBlank()) Log.w(TAG, "gemini key read from disk file")
+            }
+
+            var raw = prefs.getString("flutter.$kPrefModels", null)
+                ?: prefs.getString(kPrefModels, null)
+            if (raw.isNullOrBlank()) {
+                for ((name, value) in prefs.all) {
+                    if (name.contains("model", ignoreCase = true) &&
+                        value is String &&
+                        value.trimStart().startsWith("[") &&
+                        value.contains("\"id\"")
+                    ) {
+                        raw = value
+                        Log.w(TAG, "models found under unexpected pref: $name")
+                        break
+                    }
+                }
+            }
+            if (raw.isNullOrBlank()) {
+                raw = prefsFromDisk("flutter.$kPrefModels")
+                    ?: prefsFromDisk(kPrefModels)
+            }
             if (!raw.isNullOrBlank()) {
                 val arr = JSONArray(raw)
                 for (i in 0 until arr.length()) {
@@ -678,7 +720,37 @@ class KeyboardService : InputMethodService() {
         } catch (t: Throwable) {
             Log.e(TAG, "loadGeminiConfig failed", t)
         }
-        return apiKey to (defaultModel ?: firstModel ?: GeminiApi.DEFAULT_MODEL_ID)
+        val modelId = defaultModel ?: firstModel ?: GeminiApi.DEFAULT_MODEL_ID
+        Log.d(
+            TAG,
+            "gemini config: key=" +
+                (if (apiKey.isBlank()) "MISSING" else "ok (${apiKey.length} chars)") +
+                " model=$modelId"
+        )
+        return apiKey to modelId
+    }
+
+    /**
+     * Last resort: read the prefs XML straight from disk. Immune to any
+     * in-memory staleness if the IME ever runs in a different process than
+     * the settings app.
+     */
+    private fun prefsFromDisk(key: String): String? {
+        return try {
+            val file = File(filesDir, "../shared_prefs/${packageName}_preferences.xml")
+            if (!file.exists()) return null
+            Regex("""<string name="${Regex.escape(key)}">([^<]*)</string>""")
+                .find(file.readText())
+                ?.groupValues?.get(1)
+                ?.let {
+                    it.replace("&lt;", "<")
+                        .replace("&gt;", ">")
+                        .replace("&quot;", "\"")
+                        .replace("&amp;", "&")
+                }
+        } catch (t: Throwable) {
+            null
+        }
     }
 
     // endregion
