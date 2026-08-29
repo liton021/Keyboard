@@ -85,7 +85,7 @@ class KeyboardService : InputMethodService() {
             container = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 setBackgroundColor(palette().background)
-                setPadding(dp(6), dp(6), dp(6), dp(10))
+                setPadding(dp(8), dp(8), dp(8), dp(10))
             }
             rebuild()
             return container!!
@@ -126,6 +126,11 @@ class KeyboardService : InputMethodService() {
         }
     }
 
+    // We provide our own layout; the system-drawn IME switcher button that
+    // Android otherwise places over the bottom-right corner of our keys is
+    // not wanted (Gboard-style: no switcher, clean corner).
+    override fun shouldOfferSwitchingToNextInputMethod(): Boolean = false
+
     override fun onFinishInput() {
         super.onFinishInput()
         stopBackspaceRepeat()
@@ -164,6 +169,13 @@ class KeyboardService : InputMethodService() {
             )
         }
         root.addView(bottomRow())
+        // Gboard-style "breathing" strip: keeps the keys off the screen
+        // edge (and the system switcher zone) with some air below them.
+        root.addView(View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(BREATH_BAR_DP)
+            )
+        })
     }
 
     private fun rowOf(
@@ -189,7 +201,7 @@ class KeyboardService : InputMethodService() {
         makeKey(c, 1f) { commitChar(c) }
 
     private fun shiftKey(): KeyView =
-        makeKey(if (isShifted) "⇪" else "⇧", 1.4f, wide = true) {
+        makeKey(if (isShifted) "⇪" else "⇧", 1.5f, wide = true) {
             isShifted = !isShifted
             oneShotShift = false
             rebuild()
@@ -204,7 +216,7 @@ class KeyboardService : InputMethodService() {
         }
 
     private fun backspaceKey(): KeyView {
-        val key = makeKey("⌫", 1.4f, wide = true) {
+        val key = makeKey("⌫", 1.5f, wide = true) {
             currentInputConnection?.deleteSurroundingText(1, 0)
         }
         key.setOnLongClickListener {
@@ -252,14 +264,14 @@ class KeyboardService : InputMethodService() {
 
     private fun bottomRow(): LinearLayout {
         val modeKey =
-            makeKey(if (symbolMode) "ABC" else "123", 1.4f, wide = true, rowHeightDp = BOTTOM_ROW_DP) {
+            makeKey(if (symbolMode) "ABC" else "123", 1.3f, wide = true, rowHeightDp = BOTTOM_ROW_DP) {
                 symbolMode = !symbolMode
                 rebuild()
             }
         val comma = makeKey(",", 1f, rowHeightDp = BOTTOM_ROW_DP) { commitRaw(",") }
-        val space = makeKey(" ", 2.8f, rowHeightDp = BOTTOM_ROW_DP) { commitRaw(" ") }
+        val space = makeKey(" ", 3f, rowHeightDp = BOTTOM_ROW_DP) { commitRaw(" ") }
         val dot = makeKey(".", 1f, rowHeightDp = BOTTOM_ROW_DP) { commitRaw(".") }
-        enterKey = makeKey(enterLabel(), 1.4f, wide = true, rowHeightDp = BOTTOM_ROW_DP) {
+        enterKey = makeKey(enterLabel(), 1.5f, wide = true, rowHeightDp = BOTTOM_ROW_DP) {
             pressEnter()
         }
         return rowOf(modeKey, comma, space, dot, enterKey!!, heightDp = BOTTOM_ROW_DP)
@@ -280,12 +292,15 @@ class KeyboardService : InputMethodService() {
                 Typeface.SANS_SERIF,
                 if (wide) Typeface.BOLD else Typeface.NORMAL
             )
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, if (wide) 14f else 19f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, if (wide) 14f else 20f)
             keyColors =
                 if (wide) p.wideKey to p.wideKeyPressed else p.key to p.keyPressed
-            cornerRadiusDp = 10f
-            layoutParams =
-                LinearLayout.LayoutParams(0, dp(rowHeightDp), weight)
+            cornerRadiusDp = 14f
+            layoutParams = LinearLayout.LayoutParams(0, dp(rowHeightDp), weight).apply {
+                // visible gaps between keys, Gboard-style
+                leftMargin = dp(KEY_MARGIN_DP)
+                rightMargin = dp(KEY_MARGIN_DP)
+            }
             setPadding(dp(4), 0, dp(4), 0)
         }
         key.setOnClickListener {
@@ -429,9 +444,11 @@ class KeyboardService : InputMethodService() {
         const val kPrefSound = "sound"
         const val kPrefTheme = "theme"
 
-        const val KEY_ROW_DP = 56
-        const val BOTTOM_ROW_DP = 62
+        const val KEY_ROW_DP = 58
+        const val BOTTOM_ROW_DP = 66
         const val ROW_GAP_DP = 4
+        const val KEY_MARGIN_DP = 2
+        const val BREATH_BAR_DP = 16
         const val BACKSPACE_START_MS = 400L
         const val BACKSPACE_REPEAT_MS = 55L
     }
