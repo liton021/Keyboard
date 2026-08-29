@@ -106,9 +106,32 @@ class _SettingsScreenState extends State<SettingsScreen>
   Future<void> _openImeSettings() async {
     try {
       await _channel.invokeMethod('openImeSettings');
-    } on PlatformException {
-      // System settings unavailable; nothing to do.
+      if (!mounted) return;
+      _snackbar('Find "OneLiton Keyboard" in the list and turn it on.');
+    } on PlatformException catch (e) {
+      if (!mounted) return;
+      _snackbar(
+        'Could not open system settings (${e.code}). Open Settings → System → '
+        'Languages & input → On-screen keyboard manually.',
+      );
+    } on MissingPluginException {
+      if (!mounted) return;
+      _snackbar('Native side unavailable — rebuild the app from source.');
     }
+  }
+
+  Future<void> _showImePicker() async {
+    try {
+      await _channel.invokeMethod('showImePicker');
+    } on PlatformException {
+      // Picker unavailable; the user can long-press a text field instead.
+    }
+  }
+
+  void _snackbar(String message) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
   }
 
   Future<void> _saveHaptics(bool value) async {
@@ -144,6 +167,7 @@ class _SettingsScreenState extends State<SettingsScreen>
             _StatusCard(
               enabled: _imeEnabled,
               onOpenSettings: _openImeSettings,
+              onShowPicker: _showImePicker,
             ),
             const SizedBox(height: 16),
             Card(
@@ -254,10 +278,15 @@ class _Header extends StatelessWidget {
 }
 
 class _StatusCard extends StatelessWidget {
-  const _StatusCard({required this.enabled, required this.onOpenSettings});
+  const _StatusCard({
+    required this.enabled,
+    required this.onOpenSettings,
+    required this.onShowPicker,
+  });
 
   final bool enabled;
   final VoidCallback onOpenSettings;
+  final VoidCallback onShowPicker;
 
   @override
   Widget build(BuildContext context) {
@@ -309,6 +338,15 @@ class _StatusCard extends StatelessWidget {
                 onPressed: onOpenSettings,
                 icon: const Icon(Icons.settings_outlined),
                 label: Text(enabled ? 'Keyboard settings' : 'Enable keyboard'),
+              ),
+            ),
+            const SizedBox(height: 8),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: onShowPicker,
+                icon: const Icon(Icons.keyboard_alt_outlined),
+                label: const Text('Open keyboard switcher'),
               ),
             ),
           ],

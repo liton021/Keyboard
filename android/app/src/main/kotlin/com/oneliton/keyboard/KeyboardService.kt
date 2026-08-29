@@ -7,6 +7,7 @@ import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
 import android.text.InputType
+import android.util.Log
 import android.util.TypedValue
 import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
@@ -17,6 +18,7 @@ import android.view.inputmethod.EditorInfo
 import android.graphics.Typeface
 import android.widget.LinearLayout
 import android.widget.Space
+import android.widget.TextView
 
 /**
  * OneLiton Keyboard — the system IME.
@@ -61,6 +63,13 @@ class KeyboardService : InputMethodService() {
 
     override fun onCreate() {
         super.onCreate()
+        // Log every crash in this process so "keeps stopping" is diagnosable:
+        //   adb logcat -s OneLitonIME
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+            Log.e(TAG, "Uncaught exception on $thread", throwable)
+            previous?.uncaughtException(thread, throwable)
+        }
         loadPrefs()
     }
 
@@ -70,18 +79,32 @@ class KeyboardService : InputMethodService() {
     }
 
     override fun onCreateInputView(): View {
+        Log.d(TAG, "onCreateInputView")
         loadPrefs()
-        container = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(palette().background)
-            setPadding(dp(6), dp(6), dp(6), dp(10))
+        try {
+            container = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setBackgroundColor(palette().background)
+                setPadding(dp(6), dp(6), dp(6), dp(10))
+            }
+            rebuild()
+            return container!!
+        } catch (t: Throwable) {
+            // Never let a layout bug take down the whole keyboard.
+            Log.e(TAG, "onCreateInputView failed — showing fallback view", t)
+            container = null
+            return TextView(this).apply {
+                text = "OneLiton Keyboard failed to start. Check: adb logcat -s OneLitonIME"
+                setTextColor(palette().keyText)
+                setBackgroundColor(palette().background)
+                setPadding(dp(16), dp(24), dp(16), dp(24))
+            }
         }
-        rebuild()
-        return container!!
     }
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
+        Log.d(TAG, "onStartInputView inputType=${info?.inputType} restarting=$restarting")
         loadPrefs()
         val type = info?.inputType ?: 0
         // SDK 35+ moved the input-type constants into android.text.InputType
@@ -96,7 +119,11 @@ class KeyboardService : InputMethodService() {
                 InputType.TYPE_TEXT_VARIATION_PASSWORD
         isShifted = false
         oneShotShift = false
-        rebuild()
+        try {
+            rebuild()
+        } catch (t: Throwable) {
+            Log.e(TAG, "rebuild failed", t)
+        }
     }
 
     override fun onFinishInput() {
@@ -283,6 +310,7 @@ class KeyboardService : InputMethodService() {
             out = out.uppercase()
         }
         ic.commitText(out, 1)
+        Log.d(TAG, "commit '$out'")
         if (oneShotShift) {
             isShifted = false
             oneShotShift = false
@@ -358,11 +386,24 @@ class KeyboardService : InputMethodService() {
 
     /** Reads the same prefs the Flutter settings app writes. */
     private fun loadPrefs() {
-        val prefs =
-            getSharedPreferences("${packageName}_preferences", Context.MODE_PRIVATE)
-        hapticsEnabled = prefs.getBoolean(kPrefHaptics, true)
-        soundEnabled = prefs.getBoolean(kPrefSound, false)
-        themeMode = prefs.getString(kPrefTheme, "system") ?: "system"
+        try {
+            val prefs =
+                getSharedPreferences("${packageName}_preferences", Context.MODE_PRIVATE)
+            // The Flutter shared_preferences plugin stores keys with a
+            // "flutter." prefix; fall back to the bare key for safety.
+            hapticsEnabled =
+                prefs.getBoolean("flutter.$kPrefHaptics", prefs.getBoolean(kPrefHaptics, true))
+            soundEnabled =
+                prefs.getBoolean("flutter.$kPrefSound", prefs.getBoolean(kPrefSound, false))
+            themeMode =
+                prefs.getString(
+                    "flutter.$kPrefTheme",
+                    prefs.getString(kPrefTheme, "system") ?: "system"
+                ) ?: "system"
+            Log.d(TAG, "prefs: haptics=$hapticsEnabled sound=$soundEnabled theme=$themeMode")
+        } catch (t: Throwable) {
+            Log.e(TAG, "loadPrefs failed", t)
+        }
     }
 
     private fun palette(): Palette {
@@ -382,6 +423,8 @@ class KeyboardService : InputMethodService() {
     // endregion
 
     companion object {
+        const val TAG = "OneLitonIME"
+
         const val kPrefHaptics = "haptics"
         const val kPrefSound = "sound"
         const val kPrefTheme = "theme"

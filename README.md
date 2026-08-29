@@ -164,8 +164,26 @@ flutter build apk --debug      # or --release with signing config
 
 | Symptom | Fix |
 |---|---|
+| Keyboard "keeps stopping" / doesn't show after enabling | The IME logs everything under one tag — run `adb logcat -s OneLitonIME` while reproducing and check the stack trace (see below) |
 | `subtypeId is incompatible with attribute (integer)` in `method.xml` | `android:subtypeId` became an **integer** attribute on SDK 35+ (older examples use strings). Omit it — the framework derives a stable ID from locale + mode |
 | Keyboard not in the list | Make sure the APK installed successfully and you look under **Languages & input → On-screen keyboard** (not a different settings page) |
+| App settings (haptics/sound/theme) seem ignored | Settings are read every time the keyboard is shown — reopen the keyboard. Keys are stored by the shared_preferences plugin with a `flutter.` prefix, which the IME accounts for |
+
+## Debugging a crashing keyboard
+
+The IME logs its lifecycle and **every** uncaught exception under one tag:
+
+```bash
+adb logcat -s OneLitonIME
+```
+
+| Log line | Meaning |
+|---|---|
+| `onCreateInputView` | the system asked for the key grid — the next line should be `onStartInputView inputType=…` |
+| `onStartInputView` **missing** | the IME was never bound — it isn't actually enabled/selected yet |
+| `rebuild failed` / `onCreateInputView failed` | layout exception — the full stack trace follows; the keyboard shows a fallback message instead of crashing |
+| `commit 'a'` | the character was delivered to the target app; if it still doesn't appear, the target app is filtering input |
+| `Uncaught exception on Thread[…], …` + stack | the crash — share this output for a fast fix |
 | `flutter build` fails on Gradle | Re-run step 1 (`flutter create .`) after a major Flutter upgrade, then build |
 | Settings changes don't apply | Kill and reopen the keyboard (settings are read on each `onStartInputView`) |
 | IME crashes on old devices | minSdk follows the Flutter default (24 / Android 7.0+); older devices aren't supported |

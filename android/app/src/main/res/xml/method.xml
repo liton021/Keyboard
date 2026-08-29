@@ -2,11 +2,13 @@
 <input-method xmlns:android="http://schemas.android.com/apk/res/android"
     android:settingsActivity="com.oneliton.keyboard.MainActivity">
 
-    <!-- Note: android:subtypeId must be an INTEGER on SDK 35+ (framework attr
-         changed format from string to int). Omitted on purpose: the framework
-         then derives a stable ID from locale + mode, which is all we need. -->
+    <!-- Kept deliberately minimal for maximum OS-version compatibility:
+         - android:subtypeId must be an INTEGER on SDK 35+ (attr format
+           changed from string to int) — omitting it makes the framework
+           derive a stable ID from locale + mode.
+         - android:imeSubtypeMode is omitted too (its attr format differs
+           across OS versions); the default mode works for a keyboard. -->
     <subtype
         android:label="@string/ime_subtype_label"
-        android:subtypeLocale="en"
-        android:imeSubtypeMode="keyboard" />
+        android:subtypeLocale="en" />
 </input-method>

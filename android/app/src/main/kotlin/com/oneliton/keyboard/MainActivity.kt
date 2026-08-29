@@ -24,11 +24,21 @@ class MainActivity : FlutterActivity() {
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "openImeSettings" -> {
-                        startActivity(
-                            Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)
-                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        )
-                        result.success(null)
+                        try {
+                            startActivity(
+                                Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                            result.success(true)
+                        } catch (e: Exception) {
+                            result.error("IME_SETTINGS_UNAVAILABLE", e.message, null)
+                        }
+                    }
+                    "showImePicker" -> {
+                        val imm =
+                            getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+                        imm.showInputMethodPicker()
+                        result.success(true)
                     }
                     "isImeEnabled" -> result.success(isImeEnabled())
                     else -> result.notImplemented()
