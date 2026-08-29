@@ -475,7 +475,10 @@ class _VoiceCard extends StatelessWidget {
               'Tap the mic on the keyboard to dictate (up to 3:00), then tap '
               'send. Gemini transcribes it and the text is typed into the '
               'field. Bring your own API key — your audio only ever goes to '
-              'Google with that key.',
+              'Google with that key.\n\n'
+              'Tip: you can also set the key directly from the keyboard — '
+              'hold the mic button (that screen saves it where the mic '
+              'reads it from).',
               style: textTheme.bodySmall?.copyWith(
                 color: colorScheme.onSurface.withOpacity(0.75),
               ),

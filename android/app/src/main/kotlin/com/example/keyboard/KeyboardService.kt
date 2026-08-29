@@ -226,16 +226,21 @@ class KeyboardService : InputMethodService() {
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(TOOLBAR_ROW_DP)
             ).apply { bottomMargin = dp(ROW_GAP_DP) }
         }
-        row.addView(
-            makeKey(
-                weight = 2f,
-                rowHeightDp = TOOLBAR_ROW_DP,
-                flat = true,
-                active = voiceState == VoiceState.RECORDING,
-                iconRes = R.drawable.ic_mic,
-                onClick = { onMicPressed() }
-            )
+        val micKey = makeKey(
+            weight = 2f,
+            rowHeightDp = TOOLBAR_ROW_DP,
+            flat = true,
+            active = voiceState == VoiceState.RECORDING,
+            iconRes = R.drawable.ic_mic,
+            onClick = { onMicPressed() }
         )
+        // Hold the mic any time = open the Gemini key/model screen.
+        micKey.setOnLongClickListener {
+            if (voiceState == VoiceState.RECORDING) cancelVoice()
+            openGeminiSettings()
+            true
+        }
+        row.addView(micKey)
         val status = TextView(this).apply {
             gravity = Gravity.CENTER
             textSize = 13f
@@ -504,7 +509,9 @@ class KeyboardService : InputMethodService() {
         }
         val (apiKey, modelId) = loadGeminiConfig()
         if (apiKey.isBlank()) {
-            showVoiceStatus("No Gemini key found — add it in the OneLiton app")
+            // Fastest path: open the key screen right away.
+            openGeminiSettings()
+            showVoiceStatus("No Gemini key — add it in the screen that just opened")
             return
         }
         try {
@@ -606,7 +613,7 @@ class KeyboardService : InputMethodService() {
         recordingFile = null
         if (voiceState != VoiceState.IDLE) {
             voiceState = VoiceState.IDLE
-            updateVoiceStatus()
+            rebuild()
         }
     }
 
@@ -820,14 +827,19 @@ class KeyboardService : InputMethodService() {
         audio.playSoundEffect(AudioManager.FX_KEY_CLICK, 0.3f)
     }
 
-    private fun openAppSettings() {
+    /**
+     * Opens the native Gemini key/model screen. It lives in the same package
+     * and process as this IME, so its saved key is guaranteed to be what
+     * [loadGeminiConfig] reads.
+     */
+    private fun openGeminiSettings() {
         try {
             startActivity(
-                Intent(this, MainActivity::class.java)
+                Intent(this, GeminiSettingsActivity::class.java)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             )
         } catch (t: Throwable) {
-            Log.e(TAG, "openAppSettings failed", t)
+            Log.e(TAG, "openGeminiSettings failed", t)
         }
     }
 
