@@ -83,6 +83,17 @@ class GemmaKeyboardService : InputMethodService() {
     }
 
     override fun onCreateInputView(): View {
+        // Force the IME window to be transparent. Combined with the
+        // `fix_fullscreen_background` meta-data and the @style/KeyboardTheme,
+        // this stops the system from drawing a black "extract" panel above
+        // the keyboard when the host EditText fills the screen.
+        window?.setBackgroundDrawable(
+            android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT)
+        )
+        // Some Android versions draw a default window background on the IME
+        // window; clear it on the decor view too.
+        window?.decorView?.setBackgroundColor(android.graphics.Color.TRANSPARENT)
+
         // Wrap the FlutterView in a FrameLayout anchored to the bottom of
         // the IME window. Without BOTTOM gravity, the FrameLayout sits at
         // the top of the screen and our keyboard renders up there.

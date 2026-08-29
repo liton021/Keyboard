@@ -15,4 +15,19 @@
     <style name="NormalTheme" parent="@android:style/Theme.Light.NoTitleBar">
         <item name="android:windowBackground">?android:colorBackground</item>
     </style>
+
+    <!--
+        Theme used by the IME service window. The window MUST be transparent
+        so the area above the keyboard (where the host app's content would
+        otherwise be hidden by a black "extract" panel) shows the app
+        behind it. This pairs with the
+        `android.inputmethodservice.ime.fix_fullscreen_background` meta-data
+        on the <service> in AndroidManifest.xml.
+    -->
+    <style name="KeyboardTheme" parent="@android:style/Theme.Translucent.NoTitleBar">
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:backgroundDimEnabled">false</item>
+    </style>
 </resources>

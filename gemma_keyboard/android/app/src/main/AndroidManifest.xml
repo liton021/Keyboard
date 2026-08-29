@@ -41,13 +41,22 @@
             android:name=".GemmaKeyboardService"
             android:exported="true"
             android:label="@string/keyboard_label"
-            android:permission="android.permission.BIND_INPUT_METHOD">
+            android:permission="android.permission.BIND_INPUT_METHOD"
+            android:theme="@style/KeyboardTheme">
             <intent-filter>
                 <action android:name="android.view.InputMethod" />
             </intent-filter>
             <meta-data
                 android:name="android.view.im"
                 android:resource="@xml/method" />
+            <!-- Official Android opt-out from the black "extract" area that
+                 IMEs get when the host EditText claims a fullscreen-style
+                 input. With this meta-data, the IME's window background
+                 stays transparent above the keyboard, so the host app shows
+                 through. -->
+            <meta-data
+                android:name="android.inputmethodservice.ime.fix_fullscreen_background"
+                android:value="true" />
         </service>
 
         <meta-data
