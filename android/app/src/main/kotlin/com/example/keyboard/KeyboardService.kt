@@ -217,7 +217,7 @@ class KeyboardService : InputMethodService() {
     }
 
     private fun letterRow1(): LinearLayout =
-        rowOf(*LETTER_ROW1.indices.map { letterKey(LETTER_ROW1[it], NUMBERS[it].toString()) }.toTypedArray())
+        rowOf(*LETTER_ROW1.indices.map { i -> letterKey(LETTER_ROW1[i].toString(), NUMBERS[i].toString()) }.toTypedArray())
 
     private fun letterRow2(): LinearLayout =
         rowOf(spacer(0.2f), *LETTER_ROW2.map { c -> letterKey(c.toString(), null) }.toTypedArray())
@@ -244,7 +244,7 @@ class KeyboardService : InputMethodService() {
     }
 
     private fun symbols2Row1(): LinearLayout =
-        rowOf(*symbols("- = < > | \\ _ \` ~ ÷"))
+        rowOf(*symbols("- = < > | \\ _ ` ~ ÷"))
 
     private fun symbols2Row2(): LinearLayout =
         rowOf(*symbols("[ ] { } ^ & # % × ©"))

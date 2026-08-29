@@ -83,14 +83,14 @@ class KeyView(context: Context) : FrameLayout(context) {
     ) {
         removeAllViews()
         if (iconRes != 0) {
-            val img = ImageView(this).apply {
+            val img = ImageView(getContext()).apply {
                 setImageResource(iconRes)
                 setColorFilter(labelColor)
                 scaleType = ImageView.ScaleType.FIT_CENTER
             }
             addView(img, LayoutParams(dp(iconDp), dp(iconDp), Gravity.CENTER))
         } else if (label.isNotEmpty()) {
-            val tv = TextView(this).apply {
+            val tv = TextView(getContext()).apply {
                 text = label
                 textSize = sp
                 typeface = Typeface.create(
@@ -108,7 +108,7 @@ class KeyView(context: Context) : FrameLayout(context) {
             )
         }
         if (superScript != null) {
-            val sup = TextView(this).apply {
+            val sup = TextView(getContext()).apply {
                 text = superScript
                 textSize = 10f
                 setTextColor(superColor)
