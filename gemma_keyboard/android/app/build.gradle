@@ -29,12 +29,16 @@ android {
         versionName = flutter.versionName
     }
 
-    // Limit ABIs we ship. Most users are on arm64-v8a; armeabi-v7a covers
-    // older 32-bit devices; x86_64 is rarely needed and adds ~12 MB.
-    // Split-per-abi builds will produce one APK per ABI.
+    // Build one installable APK per ABI via Gradle's native abi splits.
+    // This avoids `flutter build apk --split-per-abi`, which triggers the
+    // "Already watching path" file-watcher bug in Flutter 3.27.x. A universal
+    // (fat) APK is also emitted for quick install.
     splits {
         abi {
-            enable false
+            enable true
+            reset()
+            include "arm64-v8a", "armeabi-v7a", "x86_64"
+            universalApk true
         }
     }
 
