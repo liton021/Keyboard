@@ -1,26 +1,37 @@
 package com.example.keyboard
 
 import android.content.Context
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
 import android.util.TypedValue
 import android.view.Gravity
+import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.TextView
 
 /**
- * A single keyboard key. Renders a rounded-rectangle background that
- * reacts to the pressed state, without needing any XML drawables.
+ * A single keyboard key: a rounded-rect surface (normal / pressed / active
+ * states) that can show a centered label, an icon, or a small superscript
+ * (for Gboard-style number-on-letter keys).
  */
-class KeyView(context: Context) : TextView(context) {
+class KeyView(context: Context) : FrameLayout(context) {
 
-    /** normal color to pressed color */
+    /** normal color to pressed color (use 0-alpha normal for flat/toolbar keys) */
     var keyColors: Pair<Int, Int> = (0 to 0)
         set(value) {
             field = value
             applyBackground()
         }
 
-    var cornerRadiusDp: Float = 10f
+    var cornerRadiusDp: Float = 16f
+        set(value) {
+            field = value
+            applyBackground()
+        }
+
+    /** highlighted state (shift on, symbol-shift on) */
+    var active: Boolean = false
         set(value) {
             field = value
             applyBackground()
@@ -40,21 +51,78 @@ class KeyView(context: Context) : TextView(context) {
     }
 
     init {
-        gravity = Gravity.CENTER
-        includeFontPadding = false
-        maxLines = 1
         background = stateBg
     }
 
     private fun applyBackground() {
         val radius = TypedValue.applyDimension(
-            TypedValue.COMPLEX_UNIT_DIP,
-            cornerRadiusDp,
-            resources.displayMetrics
+            TypedValue.COMPLEX_UNIT_DIP, cornerRadiusDp, resources.displayMetrics
         )
         normalBg.cornerRadius = radius
-        normalBg.setColor(keyColors.first)
         pressedBg.cornerRadius = radius
-        pressedBg.setColor(keyColors.second)
+        if (active) {
+            normalBg.setColor(keyColors.second)
+            pressedBg.setColor(keyColors.second)
+        } else {
+            normalBg.setColor(keyColors.first)
+            pressedBg.setColor(keyColors.second)
+        }
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    fun setContent(
+        label: String = "",
+        sp: Float = 20f,
+        bold: Boolean = false,
+        superScript: String? = null,
+        iconRes: Int = 0,
+        iconDp: Int = 22,
+        labelColor: Int,
+        superColor: Int
+    ) {
+        removeAllViews()
+        if (iconRes != 0) {
+            val img = ImageView(this).apply {
+                setImageResource(iconRes)
+                setColorFilter(labelColor)
+                scaleType = ImageView.ScaleType.FIT_CENTER
+            }
+            addView(img, LayoutParams(dp(iconDp), dp(iconDp), Gravity.CENTER))
+        } else if (label.isNotEmpty()) {
+            val tv = TextView(this).apply {
+                text = label
+                textSize = sp
+                typeface = Typeface.create(
+                    Typeface.SANS_SERIF,
+                    if (bold) Typeface.BOLD else Typeface.NORMAL
+                )
+                setTextColor(labelColor)
+                gravity = Gravity.CENTER
+                includeFontPadding = false
+                maxLines = 1
+            }
+            addView(
+                tv,
+                LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER)
+            )
+        }
+        if (superScript != null) {
+            val sup = TextView(this).apply {
+                text = superScript
+                textSize = 10f
+                setTextColor(superColor)
+                gravity = Gravity.CENTER
+                maxLines = 1
+            }
+            val lp = LayoutParams(
+                LayoutParams.WRAP_CONTENT,
+                LayoutParams.WRAP_CONTENT,
+                Gravity.TOP or Gravity.END
+            )
+            lp.topMargin = dp(3)
+            lp.rightMargin = dp(5)
+            addView(sup, lp)
+        }
     }
 }

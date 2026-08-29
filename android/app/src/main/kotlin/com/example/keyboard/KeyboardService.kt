@@ -1,6 +1,7 @@
 package com.example.keyboard
 
 import android.content.Context
+import android.content.Intent
 import android.content.res.Configuration
 import android.inputmethodservice.InputMethodService
 import android.media.AudioManager
@@ -8,33 +9,26 @@ import android.os.Handler
 import android.os.Looper
 import android.text.InputType
 import android.util.Log
-import android.util.TypedValue
 import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
-import android.graphics.Typeface
+import android.view.inputmethod.InputMethodManager
 import android.widget.LinearLayout
 import android.widget.Space
 import android.widget.TextView
 
 /**
- * OneLiton Keyboard — the system IME.
+ * OneLiton Keyboard — the system IME, Gboard-2026 style.
  *
- * A compact QWERTY keyboard with:
- *  - letters + symbols/numbers modes (auto-switches for number fields)
- *  - toggle shift, one-shot shift (long-press) and auto-capitalization
- *    after ". ", "! ", "? "
- *  - backspace with long-press auto-repeat
- *  - haptics + optional key sound
- *  - light / dark / system theme
- *
- * Preferences are shared with the Flutter app: [MainActivity]'s Flutter UI
- * writes `haptics`, `sound` and `theme` into the default SharedPreferences
- * file (`<package>_preferences`), which this service re-reads every time the
- * keyboard is (re)created or shown.
+ * Layout:
+ *  - top toolbar: apps / clipboard / sticker / settings / keyboards / mic
+ *  - letters: QWERTY with number superscripts (q¹ w² … p⁰)
+ *  - symbols: two pages (1234 page included) + "=<\" alternate set
+ *  - bottom row: ?123 · emoji · globe · "English" space · . · return icon
+ *  - breathing strip below the keys (space for the system IME switcher)
  */
 class KeyboardService : InputMethodService() {
 
@@ -45,7 +39,8 @@ class KeyboardService : InputMethodService() {
 
     private var isShifted = false
     private var oneShotShift = false
-    private var symbolMode = false
+    private var symbolAlt = false
+    private var page = Page.LETTERS
     private var passwordField = false
 
     private var hapticsEnabled = true
@@ -85,7 +80,7 @@ class KeyboardService : InputMethodService() {
             container = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 setBackgroundColor(palette().background)
-                setPadding(dp(8), dp(8), dp(8), dp(10))
+                setPadding(dp(8), dp(6), dp(8), dp(10))
             }
             rebuild()
             return container!!
@@ -111,14 +106,15 @@ class KeyboardService : InputMethodService() {
         // and re-laid-out their bits (TYPE_MASK_CLASS = 0x0f,
         // TYPE_MASK_VARIATION = 0x0ff0) — never hardcode the old values.
         val inputClass = type and InputType.TYPE_MASK_CLASS
-        symbolMode =
-            inputClass == InputType.TYPE_CLASS_NUMBER ||
-                inputClass == InputType.TYPE_CLASS_DATETIME
+        val numeric = inputClass == InputType.TYPE_CLASS_NUMBER ||
+            inputClass == InputType.TYPE_CLASS_DATETIME
         passwordField =
             (type and InputType.TYPE_MASK_VARIATION) ==
                 InputType.TYPE_TEXT_VARIATION_PASSWORD
         isShifted = false
         oneShotShift = false
+        symbolAlt = false
+        page = if (numeric) Page.SYMBOLS_1 else Page.LETTERS
         try {
             rebuild()
         } catch (t: Throwable) {
@@ -153,24 +149,27 @@ class KeyboardService : InputMethodService() {
         val root = container ?: return
         root.setBackgroundColor(palette().background)
         root.removeAllViews()
-        if (symbolMode) {
-            root.addView(rowOf(*symbolRow1()))
-            root.addView(rowOf(*symbolRow2()))
-            root.addView(symbolRow3())
-        } else {
-            root.addView(rowOf(*letters("QWERTYUIOP").toTypedArray()))
-            root.addView(
-                rowOf(spacer(0.2f), *letters("ASDFGHJKL").toTypedArray())
-            )
-            root.addView(
-                rowOf(
-                    shiftKey(),
-                    *letters("ZXCVBNM").toTypedArray(),
-                    backspaceKey()
-                )
-            )
+        root.addView(toolbarRow())
+        when (page) {
+            Page.LETTERS -> {
+                root.addView(letterRow1())
+                root.addView(letterRow2())
+                root.addView(letterRow3())
+                root.addView(bottomRowLetters())
+            }
+            Page.SYMBOLS_1 -> {
+                root.addView(symbolRow1())
+                root.addView(if (symbolAlt) altSymbolRow2() else symbolRow2())
+                root.addView(symbolRow3())
+                root.addView(bottomRowSymbols("1234"))
+            }
+            Page.SYMBOLS_2 -> {
+                root.addView(symbols2Row1())
+                root.addView(symbols2Row2())
+                root.addView(symbols2Row3())
+                root.addView(bottomRowSymbols("123"))
+            }
         }
-        root.addView(bottomRow())
         // Gboard-style "breathing" strip: keeps the keys off the screen edge
         // and gives the system-drawn IME switcher button (bottom-right, when
         // the device setting shows it) its own strip instead of overlapping
@@ -182,30 +181,148 @@ class KeyboardService : InputMethodService() {
         })
     }
 
-    private fun rowOf(
-        vararg views: View,
-        heightDp: Int = KEY_ROW_DP
-    ): LinearLayout {
+    private fun toolbarRow(): LinearLayout {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(heightDp)
-            ).apply {
-                // gap between the main rows, none before the bottom row
-                if (heightDp == KEY_ROW_DP) bottomMargin = dp(ROW_GAP_DP)
-            }
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(TOOLBAR_ROW_DP)
+            ).apply { bottomMargin = dp(ROW_GAP_DP) }
         }
-        views.forEach { row.addView(it) }
+        val actions: List<Pair<Int, (() -> Unit)?>> = listOf(
+            R.drawable.ic_apps to null,
+            R.drawable.ic_clipboard to null,
+            R.drawable.ic_sticker to null,
+            R.drawable.ic_settings to { openAppSettings() },
+            R.drawable.ic_keyboard to null,
+            R.drawable.ic_keyboard to null
+        )
+        for ((icon, action) in actions) {
+            row.addView(
+                makeKey(weight = 1f, rowHeightDp = TOOLBAR_ROW_DP, flat = true, iconRes = icon, onClick = action)
+            )
+        }
+        row.addView(Space(this).apply {
+            layoutParams = LinearLayout.LayoutParams(0, 1, 0.8f)
+        })
+        row.addView(
+            makeKey(
+                weight = 1f,
+                rowHeightDp = TOOLBAR_ROW_DP,
+                flat = true,
+                iconRes = R.drawable.ic_mic,
+                onClick = { Log.d(TAG, "mic: voice input not implemented yet") }
+            )
+        )
         return row
     }
 
-    private fun letters(s: String): List<KeyView> = s.map { letterKey(it.toString()) }
+    private fun letterRow1(): LinearLayout =
+        rowOf(*LETTER_ROW1.indices.map { letterKey(LETTER_ROW1[it], NUMBERS[it].toString()) }.toTypedArray())
 
-    private fun letterKey(c: String): KeyView =
-        makeKey(c, 1f) { commitChar(c) }
+    private fun letterRow2(): LinearLayout =
+        rowOf(spacer(0.2f), *LETTER_ROW2.map { c -> letterKey(c.toString(), null) }.toTypedArray())
+
+    private fun letterRow3(): LinearLayout =
+        rowOf(shiftKey(), *LETTER_ROW3.map { c -> letterKey(c.toString(), null) }.toTypedArray(), backspaceKey())
+
+    private fun symbolRow1(): LinearLayout =
+        rowOf(*symbols("1 2 3 4 5 6 7 8 9 0"))
+
+    private fun symbolRow2(): LinearLayout =
+        rowOf(*symbols("@ # \$ _ & - + ( ) /"))
+
+    private fun altSymbolRow2(): LinearLayout =
+        rowOf(*symbols("! \" # \$ % & ' ( ) *"))
+
+    private fun symbolRow3(): LinearLayout {
+        val altKey = makeKey(weight = 1.6f, wide = true, active = symbolAlt, label = "=<\\", sp = 13f, bold = true) {
+            symbolAlt = !symbolAlt
+            rebuild()
+        }
+        val rest = if (symbolAlt) symbols("~ ^ [ { | } ]") else symbols("* \" ' : ; ! ?")
+        return rowOf(altKey, *rest)
+    }
+
+    private fun symbols2Row1(): LinearLayout =
+        rowOf(*symbols("- = < > | \\ _ \` ~ ÷"))
+
+    private fun symbols2Row2(): LinearLayout =
+        rowOf(*symbols("[ ] { } ^ & # % × ©"))
+
+    private fun symbols2Row3(): LinearLayout {
+        val altKey = makeKey(weight = 1.6f, wide = true, active = symbolAlt, label = "=<\\", sp = 13f, bold = true) {
+            symbolAlt = !symbolAlt
+            rebuild()
+        }
+        val rest = if (symbolAlt) symbols("± ≈ ≠ ∞ µ ∆ Ω") else symbols("€ £ ¥ ¢ § ¶ °")
+        return rowOf(altKey, *rest)
+    }
+
+    private fun bottomRowLetters(): LinearLayout {
+        val mode = makeKey(weight = 1.3f, wide = true, label = "?123", sp = 13f, bold = true, rowHeightDp = BOTTOM_ROW_DP) {
+            page = Page.SYMBOLS_1
+            symbolAlt = false
+            rebuild()
+        }
+        val emoji = makeKey(weight = 1f, wide = true, iconRes = R.drawable.ic_sticker, rowHeightDp = BOTTOM_ROW_DP) {
+            Log.d(TAG, "emoji page: not implemented yet")
+        }
+        val globe = makeKey(weight = 1f, wide = true, iconRes = R.drawable.ic_globe, rowHeightDp = BOTTOM_ROW_DP) {
+            (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager)
+                .showInputMethodPicker()
+        }
+        val space = makeKey(weight = 3f, label = "English", sp = 13f, rowHeightDp = BOTTOM_ROW_DP) {
+            commitRaw(" ")
+        }
+        val dot = makeKey(weight = 1f, wide = true, label = ".", sp = 22f, rowHeightDp = BOTTOM_ROW_DP) {
+            commitRaw(".")
+        }
+        enterKey = makeKey(weight = 1.5f, wide = true, iconRes = R.drawable.ic_enter, rowHeightDp = BOTTOM_ROW_DP) {
+            pressEnter()
+        }
+        return rowOf(mode, emoji, globe, space, dot, enterKey!!, heightDp = BOTTOM_ROW_DP)
+    }
+
+    private fun bottomRowSymbols(pageTarget: String): LinearLayout {
+        val abc = makeKey(weight = 1.3f, wide = true, label = "ABC", sp = 13f, bold = true, rowHeightDp = BOTTOM_ROW_DP) {
+            page = Page.LETTERS
+            symbolAlt = false
+            rebuild()
+        }
+        val comma = makeKey(weight = 1f, wide = true, label = ",", sp = 22f, rowHeightDp = BOTTOM_ROW_DP) {
+            commitRaw(",")
+        }
+        val pageKey = makeKey(weight = 1f, wide = true, label = pageTarget, sp = 11f, bold = true, rowHeightDp = BOTTOM_ROW_DP) {
+            page = if (page == Page.SYMBOLS_1) Page.SYMBOLS_2 else Page.SYMBOLS_1
+            symbolAlt = false
+            rebuild()
+        }
+        val space = makeKey(weight = 3f, label = "English", sp = 13f, rowHeightDp = BOTTOM_ROW_DP) {
+            commitRaw(" ")
+        }
+        val dot = makeKey(weight = 1f, wide = true, label = ".", sp = 22f, rowHeightDp = BOTTOM_ROW_DP) {
+            commitRaw(".")
+        }
+        enterKey = makeKey(weight = 1.5f, wide = true, iconRes = R.drawable.ic_enter, rowHeightDp = BOTTOM_ROW_DP) {
+            pressEnter()
+        }
+        return rowOf(abc, comma, pageKey, space, dot, enterKey!!, heightDp = BOTTOM_ROW_DP)
+    }
+
+    private fun letterKey(c: String, superDigit: String?): KeyView {
+        val key = makeKey(weight = 1f, label = c, superScript = superDigit) { commitChar(c) }
+        if (superDigit != null) {
+            // Gboard-style: tap = letter, long-press = the superscript number
+            key.setOnLongClickListener {
+                commitRaw(superDigit)
+                true
+            }
+        }
+        return key
+    }
 
     private fun shiftKey(): KeyView =
-        makeKey(if (isShifted) "⇪" else "⇧", 1.5f, wide = true) {
+        makeKey(weight = 1.5f, wide = true, active = isShifted, iconRes = R.drawable.ic_shift) {
             isShifted = !isShifted
             oneShotShift = false
             rebuild()
@@ -220,7 +337,7 @@ class KeyboardService : InputMethodService() {
         }
 
     private fun backspaceKey(): KeyView {
-        val key = makeKey("⌫", 1.5f, wide = true) {
+        val key = makeKey(weight = 1.5f, wide = true, iconRes = R.drawable.ic_backspace) {
             currentInputConnection?.deleteSurroundingText(1, 0)
         }
         key.setOnLongClickListener {
@@ -238,80 +355,74 @@ class KeyboardService : InputMethodService() {
         return key
     }
 
-    private fun symbolRow1(): Array<KeyView> =
-        symbols("1234567890")
-
-    private fun symbolRow2(): Array<KeyView> =
-        symbols("- : ; ( ) [ ] ! ?")
-
-    private fun symbolRow3(): LinearLayout {
-        val abc = makeKey("ABC", 1.6f, wide = true) {
-            symbolMode = false
-            rebuild()
-        }
-        val row = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(KEY_ROW_DP)
-            ).apply { bottomMargin = dp(ROW_GAP_DP) }
-            addView(abc)
-        }
-        symbols("@ . \$ % & * #").forEach { row.addView(it) }
-        return row
-    }
-
     private fun symbols(s: String): Array<KeyView> =
         s.split(" ").map { symbolKey(it) }.toTypedArray()
 
     private fun symbolKey(c: String): KeyView =
-        makeKey(c, 1f) { commitRaw(c) }
-
-    private fun bottomRow(): LinearLayout {
-        val modeKey =
-            makeKey(if (symbolMode) "ABC" else "123", 1.3f, wide = true, rowHeightDp = BOTTOM_ROW_DP) {
-                symbolMode = !symbolMode
-                rebuild()
-            }
-        val comma = makeKey(",", 1f, rowHeightDp = BOTTOM_ROW_DP) { commitRaw(",") }
-        val space = makeKey(" ", 3f, rowHeightDp = BOTTOM_ROW_DP) { commitRaw(" ") }
-        val dot = makeKey(".", 1f, rowHeightDp = BOTTOM_ROW_DP) { commitRaw(".") }
-        enterKey = makeKey(enterLabel(), 1.5f, wide = true, rowHeightDp = BOTTOM_ROW_DP) {
-            pressEnter()
-        }
-        return rowOf(modeKey, comma, space, dot, enterKey!!, heightDp = BOTTOM_ROW_DP)
-    }
+        makeKey(weight = 1f, label = c, sp = 18f) { commitRaw(c) }
 
     private fun makeKey(
-        label: String,
         weight: Float,
-        wide: Boolean = false,
         rowHeightDp: Int = KEY_ROW_DP,
+        wide: Boolean = false,
+        flat: Boolean = false,
+        active: Boolean = false,
+        label: String = "",
+        sp: Float = 20f,
+        bold: Boolean = false,
+        superScript: String? = null,
+        iconRes: Int = 0,
+        iconDp: Int = 22,
         onClick: (() -> Unit)? = null
     ): KeyView {
         val p = palette()
         val key = KeyView(this).apply {
-            text = label
-            setTextColor(p.keyText)
-            typeface = Typeface.create(
-                Typeface.SANS_SERIF,
-                if (wide) Typeface.BOLD else Typeface.NORMAL
-            )
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, if (wide) 14f else 20f)
-            keyColors =
-                if (wide) p.wideKey to p.wideKeyPressed else p.key to p.keyPressed
-            cornerRadiusDp = 14f
+            keyColors = when {
+                flat -> 0x00000000 to p.wideKeyPressed
+                wide -> p.wideKey to p.wideKeyPressed
+                else -> p.key to p.keyPressed
+            }
+            this.active = active
+            cornerRadiusDp = 16f
             layoutParams = LinearLayout.LayoutParams(0, dp(rowHeightDp), weight).apply {
                 // visible gaps between keys, Gboard-style
                 leftMargin = dp(KEY_MARGIN_DP)
                 rightMargin = dp(KEY_MARGIN_DP)
             }
-            setPadding(dp(4), 0, dp(4), 0)
         }
+        key.setContent(
+            label = label,
+            sp = sp,
+            bold = bold,
+            superScript = superScript,
+            iconRes = iconRes,
+            iconDp = iconDp,
+            labelColor = p.keyText,
+            superColor = p.superColor
+        )
         key.setOnClickListener {
+            if (onClick == null) return@setOnClickListener
             onKeyFeedback(key)
-            onClick?.invoke()
+            onClick()
         }
         return key
+    }
+
+    private fun rowOf(
+        vararg views: View,
+        heightDp: Int = KEY_ROW_DP
+    ): LinearLayout {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(heightDp)
+            ).apply {
+                // gap between the main rows, none before the bottom row
+                if (heightDp == KEY_ROW_DP) bottomMargin = dp(ROW_GAP_DP)
+            }
+        }
+        views.forEach { row.addView(it) }
+        return row
     }
 
     private fun spacer(weight: Float): Space = Space(this).apply {
@@ -340,6 +451,7 @@ class KeyboardService : InputMethodService() {
 
     private fun commitRaw(text: String) {
         currentInputConnection?.commitText(text, 1)
+        Log.d(TAG, "commit raw '$text'")
     }
 
     private fun pressEnter() {
@@ -352,7 +464,7 @@ class KeyboardService : InputMethodService() {
 
     /** Capitalize the next letter after ". " / "! " / "? ". */
     private fun maybeAutoCapitalize() {
-        if (isShifted || passwordField || symbolMode) return
+        if (isShifted || passwordField || page != Page.LETTERS) return
         val before = currentInputConnection?.getTextBeforeCursor(2, 0)?.toString()
             ?: return
         if (before.length >= 2 &&
@@ -363,16 +475,6 @@ class KeyboardService : InputMethodService() {
             oneShotShift = true
             rebuild()
         }
-    }
-
-    private fun enterLabel(): String = when (currentInputEditorInfo?.actionId) {
-        EditorInfo.IME_ACTION_GO -> "Go"
-        EditorInfo.IME_ACTION_SEARCH -> "Search"
-        EditorInfo.IME_ACTION_SEND -> "Send"
-        EditorInfo.IME_ACTION_DONE -> "Done"
-        EditorInfo.IME_ACTION_NEXT -> "Next"
-        EditorInfo.IME_ACTION_PREVIOUS -> "Prev"
-        else -> "↵"
     }
 
     // endregion
@@ -392,6 +494,17 @@ class KeyboardService : InputMethodService() {
     @Suppress("DEPRECATION")
     private fun playKeyClick(audio: AudioManager) {
         audio.playSoundEffect(AudioManager.FX_KEY_CLICK, 0.3f)
+    }
+
+    private fun openAppSettings() {
+        try {
+            startActivity(
+                Intent(this, MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        } catch (t: Throwable) {
+            Log.e(TAG, "openAppSettings failed", t)
+        }
     }
 
     private fun startBackspaceRepeat() {
@@ -450,10 +563,18 @@ class KeyboardService : InputMethodService() {
 
         const val KEY_ROW_DP = 58
         const val BOTTOM_ROW_DP = 66
+        const val TOOLBAR_ROW_DP = 44
         const val ROW_GAP_DP = 4
         const val KEY_MARGIN_DP = 2
         const val BREATH_BAR_DP = 36
         const val BACKSPACE_START_MS = 400L
         const val BACKSPACE_REPEAT_MS = 55L
+
+        private const val LETTER_ROW1 = "qwertyuiop"
+        private const val LETTER_ROW2 = "asdfghjkl"
+        private const val LETTER_ROW3 = "zxcvbnm"
+        private const val NUMBERS = "1234567890"
+
+        private enum class Page { LETTERS, SYMBOLS_1, SYMBOLS_2 }
     }
 }

@@ -32,15 +32,22 @@ app is the settings/launcher UI; the keyboard itself is a native Kotlin
                                    (any app on the phone)
 ```
 
-## Features (v1)
+## Features (v2 — Gboard-2026 style)
 
-- QWERTY letters + symbols/numbers mode (`123` / `ABC` key)
-- Auto-switches to the number layout in number/datetime fields
-- Toggle shift (`⇧`), one-shot shift (long-press), auto-capitalize after `. ! ?`
+- Top toolbar: apps / clipboard / sticker / settings / keyboards / mic
+  (settings opens this app; mic & others are placeholders for now)
+- QWERTY with **number superscripts** (q¹ w² … p⁰): tap = letter,
+  **long-press = the number**
+- Two symbol pages (1234 page included) + `=\<` alternate symbol set
+- Bottom row: `?123` · emoji · globe (opens the system IME picker) ·
+  "English" spacebar · `.` · return icon
+- Toggle shift (long-press = one-shot), auto-capitalize after `. ! ?`
 - Backspace with long-press auto-repeat
+- Auto-switches to the number layout in number/datetime fields
 - Enter key respects the field's action (`Done` / `Go` / `Send` / `Next` …)
 - Haptic feedback + optional key sound (toggles in the app)
 - Light / dark / system theme (applied live, no rebuild)
+- 36dp breathing strip below the keys (space for the system IME switcher)
 - No runtime permissions required
 
 ## Project structure
