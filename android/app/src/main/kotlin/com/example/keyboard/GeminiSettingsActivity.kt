@@ -71,7 +71,7 @@ class GeminiSettingsActivity : Activity() {
             setTextColor(fg)
             setHintTextColor(sub)
             hint = "AIza…"
-            singleLine = true
+            maxLines = 1
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
         }
         root.addView(keyEdit)
@@ -82,7 +82,7 @@ class GeminiSettingsActivity : Activity() {
             setTextColor(fg)
             setHintTextColor(sub)
             hint = "gemini-3.1-flash-lite"
-            singleLine = true
+            maxLines = 1
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
         }
         root.addView(modelEdit)
