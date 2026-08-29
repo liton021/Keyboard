@@ -476,9 +476,10 @@ class _VoiceCard extends StatelessWidget {
               'send. Gemini transcribes it and the text is typed into the '
               'field. Bring your own API key — your audio only ever goes to '
               'Google with that key.\n\n'
-              'Tip: you can also set the key directly from the keyboard — '
-              'hold the mic button (that screen saves it where the mic '
-              'reads it from).',
+              'Tip: the fastest way to set the key is from the keyboard '
+              'itself — tap the gear button on the keyboard (or hold the '
+              'mic). That screen saves the key exactly where the mic reads '
+              'it from.',
               style: textTheme.bodySmall?.copyWith(
                 color: colorScheme.onSurface.withOpacity(0.75),
               ),

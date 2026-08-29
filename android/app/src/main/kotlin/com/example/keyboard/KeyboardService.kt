@@ -31,7 +31,7 @@ import java.io.File
  * OneLiton Keyboard — the system IME, Gboard-2026 style.
  *
  * Layout:
- *  - top toolbar: mic · live recording status · send (Gemini voice dictation)
+ *  - top toolbar: gear (Gemini key settings) · mic · live status · send
  *  - letters: QWERTY with number superscripts (q¹ w² … p⁰)
  *  - symbols: two pages (1234 page included) + "=<\" alternate set
  *  - bottom row: ?123 · emoji · globe · "English" space · . · return icon
@@ -57,6 +57,7 @@ class KeyboardService : InputMethodService() {
     private var recordingStartedMs = 0L
     private var voiceStatusView: TextView? = null
     private var voiceError: String? = null
+    private var hasGeminiKey = false
 
     private var hapticsEnabled = true
     private var soundEnabled = false
@@ -146,6 +147,8 @@ class KeyboardService : InputMethodService() {
         symbolAlt = false
         page = if (numeric) Page.SYMBOLS_1 else Page.LETTERS
         try {
+            // refresh key/model so the toolbar status is accurate
+            loadGeminiConfig()
             rebuild()
         } catch (t: Throwable) {
             Log.e(TAG, "rebuild failed", t)
@@ -226,15 +229,25 @@ class KeyboardService : InputMethodService() {
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(TOOLBAR_ROW_DP)
             ).apply { bottomMargin = dp(ROW_GAP_DP) }
         }
+        row.addView(
+            makeKey(
+                weight = 1.8f,
+                rowHeightDp = TOOLBAR_ROW_DP,
+                flat = true,
+                iconDp = 20,
+                iconRes = R.drawable.ic_gear,
+                onClick = { openGeminiSettings() }
+            )
+        )
         val micKey = makeKey(
-            weight = 2f,
+            weight = 1.8f,
             rowHeightDp = TOOLBAR_ROW_DP,
             flat = true,
             active = voiceState == VoiceState.RECORDING,
             iconRes = R.drawable.ic_mic,
             onClick = { onMicPressed() }
         )
-        // Hold the mic any time = open the Gemini key/model screen.
+        // Hold the mic any time = open the Gemini key/model screen too.
         micKey.setOnLongClickListener {
             if (voiceState == VoiceState.RECORDING) cancelVoice()
             openGeminiSettings()
@@ -256,7 +269,7 @@ class KeyboardService : InputMethodService() {
         row.addView(status)
         row.addView(
             makeKey(
-                weight = 2f,
+                weight = 1.8f,
                 rowHeightDp = TOOLBAR_ROW_DP,
                 flat = true,
                 active = voiceState == VoiceState.RECORDING,
@@ -647,6 +660,13 @@ class KeyboardService : InputMethodService() {
                 msg = voiceError!!
                 color = 0xFFE57373.toInt()
             }
+            !hasGeminiKey -> {
+                msg = "No key — tap the gear to add it"
+                color = 0xFFE57373.toInt()
+            }
+        }
+        if (voiceState == VoiceState.IDLE && hasGeminiKey && voiceError == null) {
+            msg = "Ready — key ✓"
         }
         v.text = msg
         v.setTextColor(color)
@@ -668,66 +688,85 @@ class KeyboardService : InputMethodService() {
         var apiKey = ""
         var defaultModel: String? = null
         var firstModel: String? = null
+        // 1) Plain file written by the keyboard's own settings screen — the
+        //    most direct source: no SharedPreferences caching, no key naming
+        //    schemes, just two lines on disk.
+        try {
+            val f = File(filesDir, GEMINI_KEYS_FILE)
+            if (f.exists()) {
+                val lines = f.readLines()
+                if (lines.isNotEmpty() && lines[0].isNotBlank()) apiKey = lines[0].trim()
+                if (lines.size > 1 && lines[1].isNotBlank()) defaultModel = lines[1].trim()
+                if (!apiKey.isBlank()) Log.d(TAG, "gemini config: from key file")
+            }
+        } catch (t: Throwable) {
+            Log.e(TAG, "gemini key file read failed", t)
+        }
+        // 2) Prefs (the Flutter app writes these; plugin prefixes keys).
         try {
             val prefs =
                 getSharedPreferences("${packageName}_preferences", Context.MODE_PRIVATE)
-            apiKey = prefs.getString("flutter.$kPrefGeminiKey", null)
-                ?: prefs.getString(kPrefGeminiKey, null)
-                ?: ""
             if (apiKey.isBlank()) {
-                for ((name, value) in prefs.all) {
-                    if (value is String && value.length >= 20 &&
-                        (name.contains("gemini", ignoreCase = true) ||
-                            value.trimStart().startsWith("AIza"))
-                    ) {
-                        apiKey = value
-                        Log.w(TAG, "gemini key found under unexpected pref: $name")
-                        break
+                apiKey = prefs.getString("flutter.$kPrefGeminiKey", null)
+                    ?: prefs.getString(kPrefGeminiKey, null)
+                    ?: ""
+                if (apiKey.isBlank()) {
+                    for ((name, value) in prefs.all) {
+                        if (value is String && value.length >= 20 &&
+                            (name.contains("gemini", ignoreCase = true) ||
+                                value.trimStart().startsWith("AIza"))
+                        ) {
+                            apiKey = value
+                            Log.w(TAG, "gemini key found under unexpected pref: $name")
+                            break
+                        }
                     }
                 }
-            }
-            if (apiKey.isBlank()) {
-                apiKey = prefsFromDisk("flutter.$kPrefGeminiKey")
-                    ?: prefsFromDisk(kPrefGeminiKey) ?: ""
-                if (!apiKey.isBlank()) Log.w(TAG, "gemini key read from disk file")
-            }
-
-            var raw = prefs.getString("flutter.$kPrefModels", null)
-                ?: prefs.getString(kPrefModels, null)
-            if (raw.isNullOrBlank()) {
-                for ((name, value) in prefs.all) {
-                    if (name.contains("model", ignoreCase = true) &&
-                        value is String &&
-                        value.trimStart().startsWith("[") &&
-                        value.contains("\"id\"")
-                    ) {
-                        raw = value
-                        Log.w(TAG, "models found under unexpected pref: $name")
-                        break
-                    }
+                if (apiKey.isBlank()) {
+                    apiKey = prefsFromDisk("flutter.$kPrefGeminiKey")
+                        ?: prefsFromDisk(kPrefGeminiKey) ?: ""
+                    if (!apiKey.isBlank()) Log.w(TAG, "gemini key read from disk file")
                 }
             }
-            if (raw.isNullOrBlank()) {
-                raw = prefsFromDisk("flutter.$kPrefModels")
-                    ?: prefsFromDisk(kPrefModels)
-            }
-            if (!raw.isNullOrBlank()) {
-                val arr = JSONArray(raw)
-                for (i in 0 until arr.length()) {
-                    val obj = arr.optJSONObject(i) ?: continue
-                    val id = obj.optString("id").trim()
-                    if (id.isEmpty()) continue
-                    if (obj.optBoolean("default", false)) {
-                        defaultModel = id
-                        break
+            if (defaultModel == null) {
+                var raw = prefs.getString("flutter.$kPrefModels", null)
+                    ?: prefs.getString(kPrefModels, null)
+                if (raw.isNullOrBlank()) {
+                    for ((name, value) in prefs.all) {
+                        if (name.contains("model", ignoreCase = true) &&
+                            value is String &&
+                            value.trimStart().startsWith("[") &&
+                            value.contains("\"id\"")
+                        ) {
+                            raw = value
+                            Log.w(TAG, "models found under unexpected pref: $name")
+                            break
+                        }
                     }
-                    if (firstModel == null) firstModel = id
+                }
+                if (raw.isNullOrBlank()) {
+                    raw = prefsFromDisk("flutter.$kPrefModels")
+                        ?: prefsFromDisk(kPrefModels)
+                }
+                if (!raw.isNullOrBlank()) {
+                    val arr = JSONArray(raw)
+                    for (i in 0 until arr.length()) {
+                        val obj = arr.optJSONObject(i) ?: continue
+                        val id = obj.optString("id").trim()
+                        if (id.isEmpty()) continue
+                        if (obj.optBoolean("default", false)) {
+                            defaultModel = id
+                            break
+                        }
+                        if (firstModel == null) firstModel = id
+                    }
                 }
             }
         } catch (t: Throwable) {
             Log.e(TAG, "loadGeminiConfig failed", t)
         }
         val modelId = defaultModel ?: firstModel ?: GeminiApi.DEFAULT_MODEL_ID
+        hasGeminiKey = !apiKey.isBlank()
         Log.d(
             TAG,
             "gemini config: key=" +
@@ -898,6 +937,10 @@ class KeyboardService : InputMethodService() {
         const val kPrefTheme = "theme"
         const val kPrefGeminiKey = "gemini_api_key"
         const val kPrefModels = "gemini_models"
+
+        /** Plain file (key\nmodel\n) written by [GeminiSettingsActivity]
+         *  and read first by [loadGeminiConfig]. */
+        const val GEMINI_KEYS_FILE = "gemini_keys.txt"
 
         const val VOICE_MAX_MS = 3 * 60 * 1000L
         const val TRANSCRIBE_PROMPT =
