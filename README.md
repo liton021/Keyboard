@@ -34,8 +34,14 @@ app is the settings/launcher UI; the keyboard itself is a native Kotlin
 
 ## Features (v2 — Gboard-2026 style)
 
-- Top toolbar: apps / clipboard / sticker / settings / keyboards / mic
-  (settings opens this app; mic & others are placeholders for now)
+- Top toolbar: **mic · live recording timer · send** — voice dictation
+- **Voice input (BYOK)**: tap mic → record (auto-stops at 3:00, or send
+  early; tap mic again to cancel) → your own Gemini API key transcribes it →
+  the text is typed into the field. No language selection — Gemini detects
+  the language automatically
+- **Model manager** in the app: add/remove Gemini models (default
+  `gemini-3.1-flash-lite`, e.g. add `gemini-3.5-flash-lite`), tap a model to
+  make it default, "Test key" button, grant the microphone permission here
 - QWERTY with **number superscripts** (q¹ w² … p⁰): tap = letter,
   **long-press = the number**
 - Two symbol pages (1234 page included) + `=\<` alternate symbol set
@@ -48,7 +54,9 @@ app is the settings/launcher UI; the keyboard itself is a native Kotlin
 - Haptic feedback + optional key sound (toggles in the app)
 - Light / dark / system theme (applied live, no rebuild)
 - 36dp breathing strip below the keys (space for the system IME switcher)
-- No runtime permissions required
+- Permissions: microphone + internet only, both for voice dictation
+  (mic is requested from the app; nothing is uploaded anywhere except the
+  user's own Gemini API)
 
 ## Project structure
 
