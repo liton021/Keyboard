@@ -1,14 +1,19 @@
 package com.example.keyboard
 
+import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.inputmethodservice.InputMethodService
 import android.media.AudioManager
+import android.media.MediaRecorder
 import android.os.Handler
 import android.os.Looper
 import android.text.InputType
+import android.util.Base64
 import android.util.Log
+import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -19,12 +24,14 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.LinearLayout
 import android.widget.Space
 import android.widget.TextView
+import org.json.JSONArray
+import java.io.File
 
 /**
  * OneLiton Keyboard — the system IME, Gboard-2026 style.
  *
  * Layout:
- *  - top toolbar: apps / clipboard / sticker / settings / keyboards / mic
+ *  - top toolbar: mic · live recording status · send (Gemini voice dictation)
  *  - letters: QWERTY with number superscripts (q¹ w² … p⁰)
  *  - symbols: two pages (1234 page included) + "=<\" alternate set
  *  - bottom row: ?123 · emoji · globe · "English" space · . · return icon
@@ -43,6 +50,14 @@ class KeyboardService : InputMethodService() {
     private var page = Page.LETTERS
     private var passwordField = false
 
+    // Voice dictation state (Gemini BYOK)
+    private var voiceState = VoiceState.IDLE
+    private var recorder: MediaRecorder? = null
+    private var recordingFile: File? = null
+    private var recordingStartedMs = 0L
+    private var voiceStatusView: TextView? = null
+    private var voiceError: String? = null
+
     private var hapticsEnabled = true
     private var soundEnabled = false
     private var themeMode = "system"
@@ -51,6 +66,20 @@ class KeyboardService : InputMethodService() {
         override fun run() {
             currentInputConnection?.deleteSurroundingText(1, 0)
             handler.postDelayed(this, BACKSPACE_REPEAT_MS)
+        }
+    }
+
+    /** Ticks while recording: updates the timer and enforces the 3:00 cap. */
+    private val voiceTimer = object : Runnable {
+        override fun run() {
+            if (voiceState != VoiceState.RECORDING) return
+            if (System.currentTimeMillis() - recordingStartedMs >= VOICE_MAX_MS) {
+                Log.d(TAG, "voice: 3:00 cap reached — auto-sending")
+                stopRecordingAndTranscribe()
+            } else {
+                updateVoiceStatus()
+                handler.postDelayed(this, 250)
+            }
         }
     }
 
@@ -70,6 +99,7 @@ class KeyboardService : InputMethodService() {
 
     override fun onDestroy() {
         stopBackspaceRepeat()
+        cancelVoice()
         super.onDestroy()
     }
 
@@ -132,6 +162,8 @@ class KeyboardService : InputMethodService() {
     override fun onFinishInput() {
         super.onFinishInput()
         stopBackspaceRepeat()
+        // the field went away — a half-recorded dictation is useless
+        cancelVoice()
     }
 
     // SDK 35+ stubs mark the parameter @NonNull, so the override must be
@@ -181,6 +213,12 @@ class KeyboardService : InputMethodService() {
         })
     }
 
+    /**
+     * Toolbar: mic · live recording status · send.
+     * The mic starts (and cancels) a dictation; send stops the recording and
+     * transcribes it with the user's own Gemini API key (BYOK — configured
+     * in the app).
+     */
     private fun toolbarRow(): LinearLayout {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -188,31 +226,40 @@ class KeyboardService : InputMethodService() {
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(TOOLBAR_ROW_DP)
             ).apply { bottomMargin = dp(ROW_GAP_DP) }
         }
-        val actions: List<Pair<Int, (() -> Unit)?>> = listOf(
-            R.drawable.ic_apps to null,
-            R.drawable.ic_clipboard to null,
-            R.drawable.ic_sticker to null,
-            R.drawable.ic_settings to { openAppSettings() },
-            R.drawable.ic_keyboard to null,
-            R.drawable.ic_keyboard to null
-        )
-        for ((icon, action) in actions) {
-            row.addView(
-                makeKey(weight = 1f, rowHeightDp = TOOLBAR_ROW_DP, flat = true, iconRes = icon, onClick = action)
-            )
-        }
-        row.addView(Space(this).apply {
-            layoutParams = LinearLayout.LayoutParams(0, 1, 0.8f)
-        })
         row.addView(
             makeKey(
-                weight = 1f,
+                weight = 2f,
                 rowHeightDp = TOOLBAR_ROW_DP,
                 flat = true,
+                active = voiceState == VoiceState.RECORDING,
                 iconRes = R.drawable.ic_mic,
-                onClick = { Log.d(TAG, "mic: voice input not implemented yet") }
+                onClick = { onMicPressed() }
             )
         )
+        val status = TextView(this).apply {
+            gravity = Gravity.CENTER
+            textSize = 13f
+            maxLines = 1
+        }
+        status.layoutParams = LinearLayout.LayoutParams(
+            0, ViewGroup.LayoutParams.MATCH_PARENT, 8f
+        ).apply {
+            leftMargin = dp(KEY_MARGIN_DP)
+            rightMargin = dp(KEY_MARGIN_DP)
+        }
+        voiceStatusView = status
+        row.addView(status)
+        row.addView(
+            makeKey(
+                weight = 2f,
+                rowHeightDp = TOOLBAR_ROW_DP,
+                flat = true,
+                active = voiceState == VoiceState.RECORDING,
+                iconRes = R.drawable.ic_send,
+                onClick = { onSendPressed() }
+            )
+        )
+        updateVoiceStatus()
         return row
     }
 
@@ -431,6 +478,211 @@ class KeyboardService : InputMethodService() {
 
     // endregion
 
+    // region Voice dictation (Gemini BYOK)
+
+    private fun onMicPressed() {
+        when (voiceState) {
+            VoiceState.IDLE -> startRecording()
+            VoiceState.RECORDING -> {
+                Log.d(TAG, "voice: cancelled")
+                cancelVoice()
+            }
+            VoiceState.TRANSCRIBING -> Unit
+        }
+    }
+
+    private fun onSendPressed() {
+        if (voiceState == VoiceState.RECORDING) stopRecordingAndTranscribe()
+    }
+
+    private fun startRecording() {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            showVoiceStatus("Allow the microphone in the OneLiton app settings")
+            return
+        }
+        val (apiKey, modelId) = loadGeminiConfig()
+        if (apiKey.isBlank()) {
+            showVoiceStatus("Add your Gemini API key in the OneLiton app")
+            return
+        }
+        try {
+            val file = File(cacheDir, "dictation_${System.currentTimeMillis()}.ogg")
+            @Suppress("DEPRECATION")
+            val rec = MediaRecorder(this)
+            rec.apply {
+                setAudioSource(MediaRecorder.AudioSource.MIC)
+                setOutputFormat(MediaRecorder.OutputFormat.OGG)
+                setAudioEncoder(MediaRecorder.AudioEncoder.OPUS)
+                setAudioSamplingRate(48000)
+                setAudioChannels(1)
+                setAudioEncodingBitRate(32000)
+                setOutputFile(file.absolutePath)
+                prepare()
+                start()
+            }
+            recorder = rec
+            recordingFile = file
+            recordingStartedMs = System.currentTimeMillis()
+            voiceState = VoiceState.RECORDING
+            voiceError = null
+            rebuild()
+            handler.post(voiceTimer)
+            Log.d(TAG, "voice: recording started (model $modelId)")
+        } catch (t: Throwable) {
+            Log.e(TAG, "voice: could not start recording", t)
+            showVoiceStatus("Could not start recording")
+        }
+    }
+
+    private fun stopRecordingAndTranscribe() {
+        if (voiceState != VoiceState.RECORDING) return
+        handler.removeCallbacks(voiceTimer)
+        val file = recordingFile
+        try {
+            recorder?.stop()
+        } catch (t: Throwable) {
+            Log.e(TAG, "voice: recorder.stop failed", t)
+        }
+        try {
+            recorder?.release()
+        } catch (t: Throwable) {
+            // ignore
+        }
+        recorder = null
+        voiceState = VoiceState.TRANSCRIBING
+        rebuild()
+
+        if (file == null || file.length() < 1024) {
+            file?.delete()
+            voiceState = VoiceState.IDLE
+            showVoiceStatus("Recording was too short")
+            return
+        }
+
+        val ic = currentInputConnection
+        val (apiKey, modelId) = loadGeminiConfig()
+        Thread {
+            var text: String? = null
+            var error: String? = null
+            try {
+                val b64 = Base64.encodeToString(file.readBytes(), Base64.NO_WRAP)
+                text = GeminiApi.generateText(apiKey, modelId, TRANSCRIBE_PROMPT, b64, "audio/ogg")
+            } catch (t: Throwable) {
+                Log.e(TAG, "voice: transcription failed", t)
+                error = t.message ?: "Transcription failed"
+            }
+            file.delete()
+            handler.post {
+                voiceState = VoiceState.IDLE
+                if (text != null) {
+                    ic?.commitText(text, 1)
+                    Log.d(TAG, "voice: committed ${text.length} chars")
+                    updateVoiceStatus()
+                } else {
+                    showVoiceStatus("Error: $error")
+                }
+            }
+        }.start()
+    }
+
+    private fun cancelVoice() {
+        handler.removeCallbacks(voiceTimer)
+        if (voiceState == VoiceState.RECORDING) {
+            try {
+                recorder?.stop()
+            } catch (t: Throwable) {
+                // ignore
+            }
+        }
+        try {
+            recorder?.release()
+        } catch (t: Throwable) {
+            // ignore
+        }
+        recorder = null
+        recordingFile?.delete()
+        recordingFile = null
+        if (voiceState != VoiceState.IDLE) {
+            voiceState = VoiceState.IDLE
+            updateVoiceStatus()
+        }
+    }
+
+    private fun showVoiceStatus(msg: String) {
+        voiceError = msg
+        updateVoiceStatus()
+        handler.postDelayed({
+            if (voiceState == VoiceState.IDLE && voiceError == msg) {
+                voiceError = null
+                updateVoiceStatus()
+            }
+        }, 5000)
+    }
+
+    private fun updateVoiceStatus() {
+        val v = voiceStatusView ?: return
+        val p = palette()
+        var msg = "Tap the mic to dictate"
+        var color = p.superColor
+        when {
+            voiceState == VoiceState.RECORDING -> {
+                val elapsed = (System.currentTimeMillis() - recordingStartedMs) / 1000
+                msg = "●  ${fmtTime(elapsed)} / 3:00"
+                color = 0xFFE57373.toInt()
+            }
+            voiceState == VoiceState.TRANSCRIBING -> {
+                msg = "Transcribing…"
+                color = p.superColor
+            }
+            voiceError != null -> {
+                msg = voiceError!!
+                color = 0xFFE57373.toInt()
+            }
+        }
+        v.text = msg
+        v.setTextColor(color)
+    }
+
+    private fun fmtTime(totalSeconds: Long): String =
+        "${totalSeconds / 60}:${(totalSeconds % 60).toString().padStart(2, '0')}"
+
+    /** (API key, model id) from the prefs the Flutter app writes. */
+    private fun loadGeminiConfig(): Pair<String, String> {
+        var apiKey = ""
+        var defaultModel: String? = null
+        var firstModel: String? = null
+        try {
+            val prefs =
+                getSharedPreferences("${packageName}_preferences", Context.MODE_PRIVATE)
+            apiKey = prefs.getString(
+                "flutter.$kPrefGeminiKey", prefs.getString(kPrefGeminiKey, "")
+            ) ?: ""
+            val raw = prefs.getString(
+                "flutter.$kPrefModels", prefs.getString(kPrefModels, null)
+            )
+            if (!raw.isNullOrBlank()) {
+                val arr = JSONArray(raw)
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val id = obj.optString("id").trim()
+                    if (id.isEmpty()) continue
+                    if (obj.optBoolean("default", false)) {
+                        defaultModel = id
+                        break
+                    }
+                    if (firstModel == null) firstModel = id
+                }
+            }
+        } catch (t: Throwable) {
+            Log.e(TAG, "loadGeminiConfig failed", t)
+        }
+        return apiKey to (defaultModel ?: firstModel ?: GeminiApi.DEFAULT_MODEL_ID)
+    }
+
+    // endregion
+
     // region Text output
 
     private fun commitChar(c: String) {
@@ -560,6 +812,14 @@ class KeyboardService : InputMethodService() {
         const val kPrefHaptics = "haptics"
         const val kPrefSound = "sound"
         const val kPrefTheme = "theme"
+        const val kPrefGeminiKey = "gemini_api_key"
+        const val kPrefModels = "gemini_models"
+
+        const val VOICE_MAX_MS = 3 * 60 * 1000L
+        const val TRANSCRIBE_PROMPT =
+            "Transcribe the speech in this audio exactly as spoken. Return only the " +
+                "transcript text — no explanations, labels, timestamps or language names. " +
+                "Keep the original language of the speech."
 
         const val KEY_ROW_DP = 58
         const val BOTTOM_ROW_DP = 66
@@ -576,5 +836,6 @@ class KeyboardService : InputMethodService() {
         private const val NUMBERS = "1234567890"
 
         private enum class Page { LETTERS, SYMBOLS_1, SYMBOLS_2 }
+        private enum class VoiceState { IDLE, RECORDING, TRANSCRIBING }
     }
 }

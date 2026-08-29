@@ -1,8 +1,12 @@
 package com.example.keyboard
 
+import android.Manifest
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.view.inputmethod.InputMethodManager
 import io.flutter.embedding.android.FlutterActivity
@@ -13,8 +17,10 @@ import io.flutter.plugin.common.MethodChannel
  * Host activity for the Flutter settings UI.
  *
  * Exposes a small MethodChannel so the Flutter side can:
- *  - open the system "Input method" settings page, and
- *  - query whether this app's IME is currently enabled.
+ *  - open the system "Input method" settings page,
+ *  - query whether this app's IME is currently enabled,
+ *  - grant/query the microphone permission (for voice dictation), and
+ *  - test a Gemini API key + model (BYOK voice input).
  */
 class MainActivity : FlutterActivity() {
 
@@ -41,6 +47,46 @@ class MainActivity : FlutterActivity() {
                         result.success(true)
                     }
                     "isImeEnabled" -> result.success(isImeEnabled())
+                    "recordAudioGranted" -> result.success(
+                        checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
+                            PackageManager.PERMISSION_GRANTED
+                    )
+                    "requestRecordAudioPermission" -> {
+                        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
+                            PackageManager.PERMISSION_GRANTED
+                        ) {
+                            result.success(true)
+                        } else {
+                            // The dialog appears; the Flutter side re-queries
+                            // 'recordAudioGranted' when the app resumes.
+                            requestPermissions(
+                                arrayOf(Manifest.permission.RECORD_AUDIO),
+                                REQ_AUDIO
+                            )
+                            result.success(false)
+                        }
+                    }
+                    "testGemini" -> {
+                        val key = call.argument<String>("key").orEmpty()
+                        val model = call.argument<String>("model").orEmpty()
+                        if (key.isBlank() || model.isBlank()) {
+                            result.success("Enter an API key and a model first.")
+                        } else {
+                            Thread {
+                                val out = try {
+                                    GeminiApi.generateText(
+                                        key, model, "Reply with exactly: ok"
+                                    )
+                                    "Connected to $model ✓"
+                                } catch (t: Throwable) {
+                                    "Failed: ${t.message ?: "unknown error"}"
+                                }
+                                Handler(Looper.getMainLooper()).post {
+                                    result.success(out)
+                                }
+                            }.start()
+                        }
+                    }
                     else -> result.notImplemented()
                 }
             }
@@ -48,12 +94,14 @@ class MainActivity : FlutterActivity() {
 
     /** True if [KeyboardService] is in the user's list of enabled IMEs. */
     private fun isImeEnabled(): Boolean {
-        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+        val imm =
+            getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
         val target = ComponentName(packageName, KeyboardService::class.java.name)
         return imm.enabledInputMethodList.any { it.serviceInfo == target }
     }
 
     companion object {
         const val CHANNEL_NAME = "oneliton/keyboard"
+        const val REQ_AUDIO = 1001
     }
 }
