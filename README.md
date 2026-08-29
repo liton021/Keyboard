@@ -39,6 +39,9 @@ app is the settings/launcher UI; the keyboard itself is a native Kotlin
   early; tap mic again to cancel) → your own Gemini API key transcribes it →
   the text is typed into the field. No language selection — Gemini detects
   the language automatically
+- **Set the key from the keyboard**: hold the mic (or tap it when no key is
+  set) → native key/model screen with Test + Save, written in the same
+  package/process as the IME, so the mic always reads it
 - **Model manager** in the app: add/remove Gemini models (default
   `gemini-3.1-flash-lite`, e.g. add `gemini-3.5-flash-lite`), tap a model to
   make it default, "Test key" button, grant the microphone permission here

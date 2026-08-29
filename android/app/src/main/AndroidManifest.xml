@@ -27,6 +27,16 @@
             </intent-filter>
         </activity>
 
+        <!-- Native key/model setup screen for voice dictation (BYOK),
+             launched from the keyboard (hold the mic). Same package +
+             process as the IME, so what it saves is exactly what the
+             keyboard reads. -->
+        <activity
+            android:name=".GeminiSettingsActivity"
+            android:exported="false"
+            android:theme="@style/NormalTheme"
+            android:windowSoftInputMode="adjustResize" />
+
         <!-- The system keyboard (IME) itself. The user enables it in
              Settings -> System -> Languages & input -> Virtual keyboard. -->
         <service
