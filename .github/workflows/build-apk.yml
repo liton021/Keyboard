@@ -63,10 +63,25 @@ jobs:
         working-directory: gemma_keyboard
         run: |
           mkdir -p dist/apks
-          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk dist/apks/gemma-keyboard-arm64-v8a-release.apk
-          cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk dist/apks/gemma-keyboard-armeabi-v7a-release.apk
-          cp build/app/outputs/flutter-apk/app-x86_64-release.apk dist/apks/gemma-keyboard-x86_64-release.apk
-          cp build/app/outputs/flutter-apk/app-universal-release.apk dist/apks/gemma-keyboard-universal-release.apk
+          # Flutter + Gradle abi splits emit app-<abi>-release.apk files.
+          # The universal APK may or may not be produced (R8 + splits), so
+          # we copy whatever exists instead of hardcoding filenames.
+          shopt -s nullglob
+          ok=0
+          for f in build/app/outputs/flutter-apk/*.apk; do
+            bn=$(basename "$f")
+            case "$bn" in
+              *arm64-v8a*)   cp "$f" dist/apks/gemma-keyboard-arm64-v8a-release.apk; ok=1 ;;
+              *armeabi-v7a*) cp "$f" dist/apks/gemma-keyboard-armeabi-v7a-release.apk; ok=1 ;;
+              *x86_64*)      cp "$f" dist/apks/gemma-keyboard-x86_64-release.apk; ok=1 ;;
+              *universal*)   cp "$f" dist/apks/gemma-keyboard-universal-release.apk; ok=1 ;;
+              app-release.apk) cp "$f" dist/apks/gemma-keyboard-universal-release.apk; ok=1 ;;
+            esac
+          done
+          if [ "$ok" -eq 0 ]; then
+            echo "::error::No Flutter APKs were produced in build/app/outputs/flutter-apk/"
+            exit 1
+          fi
           ls -lh dist/apks/
 
       - name: Upload artifacts
