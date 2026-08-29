@@ -173,6 +173,7 @@ flutter build apk --debug      # or --release with signing config
 | Symptom | Fix |
 |---|---|
 | Keyboard "keeps stopping" / doesn't show after enabling | The IME logs everything under one tag — run `adb logcat -s OneLitonIME` while reproducing and check the stack trace (see below) |
+| Globe/switcher button in the bottom-right of the keyboard | Drawn by **Android itself** (a device setting; shown when multiple IMEs are enabled) — no IME can remove it (`shouldOfferSwitchingToNextInputMethod()` is `final` on SDK 36, and Gboard doesn't remove it either). The reserved 36dp strip below the keys gives it its own space, exactly like Gboard's bottom bar. You can disable it in system settings (System navigation → IME switcher) |
 | `subtypeId is incompatible with attribute (integer)` in `method.xml` | `android:subtypeId` became an **integer** attribute on SDK 35+ (older examples use strings). Omit it — the framework derives a stable ID from locale + mode |
 | Keyboard not in the list | Make sure the APK installed successfully and you look under **Languages & input → On-screen keyboard** (not a different settings page) |
 | App settings (haptics/sound/theme) seem ignored | Settings are read every time the keyboard is shown — reopen the keyboard. Keys are stored by the shared_preferences plugin with a `flutter.` prefix, which the IME accounts for |
