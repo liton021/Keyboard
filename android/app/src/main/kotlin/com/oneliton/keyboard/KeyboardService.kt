@@ -6,6 +6,7 @@ import android.inputmethodservice.InputMethodService
 import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
+import android.text.InputType
 import android.util.TypedValue
 import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
@@ -83,13 +84,16 @@ class KeyboardService : InputMethodService() {
         super.onStartInputView(info, restarting)
         loadPrefs()
         val type = info?.inputType ?: 0
-        val inputClass = type and EditorInfo.TYPE_CLASS_MASK
+        // SDK 35+ moved the input-type constants into android.text.InputType
+        // and re-laid-out their bits (TYPE_MASK_CLASS = 0x0f,
+        // TYPE_MASK_VARIATION = 0x0ff0) — never hardcode the old values.
+        val inputClass = type and InputType.TYPE_MASK_CLASS
         symbolMode =
-            inputClass == EditorInfo.TYPE_CLASS_NUMBER ||
-                inputClass == EditorInfo.TYPE_CLASS_DATETIME
+            inputClass == InputType.TYPE_CLASS_NUMBER ||
+                inputClass == InputType.TYPE_CLASS_DATETIME
         passwordField =
-            (type and EditorInfo.TYPE_TEXT_VARIATION_MASK) ==
-                EditorInfo.TYPE_TEXT_VARIATION_PASSWORD
+            (type and InputType.TYPE_MASK_VARIATION) ==
+                InputType.TYPE_TEXT_VARIATION_PASSWORD
         isShifted = false
         oneShotShift = false
         rebuild()
@@ -100,7 +104,9 @@ class KeyboardService : InputMethodService() {
         stopBackspaceRepeat()
     }
 
-    override fun onConfigurationChanged(newConfig: Configuration?) {
+    // SDK 35+ stubs mark the parameter @NonNull, so the override must be
+    // non-null (a nullable override no longer matches the signature).
+    override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         rebuild()
     }
@@ -204,8 +210,7 @@ class KeyboardService : InputMethodService() {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(KEY_ROW_DP)
-            )
-            layoutParams.bottomMargin = dp(ROW_GAP_DP)
+            ).apply { bottomMargin = dp(ROW_GAP_DP) }
             addView(abc)
         }
         symbols("@ . \$ % & * #").forEach { row.addView(it) }
@@ -354,7 +359,7 @@ class KeyboardService : InputMethodService() {
     /** Reads the same prefs the Flutter settings app writes. */
     private fun loadPrefs() {
         val prefs =
-            getSharedPreferences("$packageName_preferences", Context.MODE_PRIVATE)
+            getSharedPreferences("${packageName}_preferences", Context.MODE_PRIVATE)
         hapticsEnabled = prefs.getBoolean(kPrefHaptics, true)
         soundEnabled = prefs.getBoolean(kPrefSound, false)
         themeMode = prefs.getString(kPrefTheme, "system") ?: "system"
