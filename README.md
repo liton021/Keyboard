@@ -164,6 +164,7 @@ flutter build apk --debug      # or --release with signing config
 
 | Symptom | Fix |
 |---|---|
+| `subtypeId is incompatible with attribute (integer)` in `method.xml` | `android:subtypeId` became an **integer** attribute on SDK 35+ (older examples use strings). Omit it — the framework derives a stable ID from locale + mode |
 | Keyboard not in the list | Make sure the APK installed successfully and you look under **Languages & input → On-screen keyboard** (not a different settings page) |
 | `flutter build` fails on Gradle | Re-run step 1 (`flutter create .`) after a major Flutter upgrade, then build |
 | Settings changes don't apply | Kill and reopen the keyboard (settings are read on each `onStartInputView`) |
