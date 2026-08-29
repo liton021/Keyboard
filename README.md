@@ -12,7 +12,7 @@ app is the settings/launcher UI; the keyboard itself is a native Kotlin
 
 ```
 ┌────────────────────────────────────────────────────────┐
-│  APK: com.oneliton.keyboard                            │
+│  APK: com.example.keyboard                             │
 │                                                        │
 │  Flutter app (lib/main.dart)          Kotlin (android) │
 │  ┌──────────────────────────┐         ┌──────────────┐ │
@@ -51,7 +51,7 @@ test/widget_test.dart             Smoke test for the settings screen
 scripts/check_toolchain.sh        Verifies local Flutter/JDK/SDK versions
 android/app/src/main/
 ├── AndroidManifest.xml           Declares the IME <service> + BIND_INPUT_METHOD
-├── kotlin/com/oneliton/keyboard/
+├── kotlin/com/example/keyboard/
 │   ├── MainActivity.kt           Flutter host activity (channel: oneliton/keyboard)
 │   ├── KeyboardService.kt        The IME: layout, key handling, text commit
 │   ├── KeyView.kt                Rounded key widget with pressed state
@@ -103,7 +103,10 @@ The IME is far easier to test on a real phone.
 #    not checked in (Gradle files, wrapper, launcher icons, debug manifests).
 #    It creates only MISSING files — the custom IME files above are untouched.
 #    Gradle/AGP/Kotlin versions come from YOUR Flutter, so they always match.
-flutter create . --org com.oneliton --project-name keyboard
+#    NOTE: do NOT pass --org. The default org (com.example) is what the
+#    Kotlin sources and method.xml in this repo expect (package
+#    com.example.keyboard). See "Changing the application id" below.
+flutter create . --project-name keyboard
 
 # 2. Get dependencies
 flutter pub get
@@ -112,9 +115,14 @@ flutter pub get
 flutter build apk --debug      # or --release with signing config
 ```
 
-> If you ever change the org/application id, keep it in sync in three places:
-> the `--org` flag above, `android/app/src/main/res/xml/method.xml`
-> (`android:settingsActivity`) and `MainActivity.kt` (channel class path).
+> **Changing the application id (org):** if you run `flutter create .` with a
+> custom `--org`, the Gradle namespace changes and the IME breaks with
+> `ClassNotFoundException: …KeyboardService` (the manifest resolves
+> `.KeyboardService` against the namespace). In that case, keep the org
+> **and** move the Kotlin sources to the matching package, update the four
+> `package` declarations, and set `android:settingsActivity` in
+> `android/app/src/main/res/xml/method.xml` to the fully-qualified
+> `MainActivity`. Easiest: don't change the org — use `com.example.keyboard`.
 
 > If you upgrade Flutter far past 3.47 (e.g. 3.50+), re-run `flutter create .`
 > and `flutter pub get`, then build — the generated scaffolding always tracks

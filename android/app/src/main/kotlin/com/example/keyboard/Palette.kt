@@ -1,4 +1,4 @@
-package com.oneliton.keyboard
+package com.example.keyboard
 
 import android.graphics.Color
 

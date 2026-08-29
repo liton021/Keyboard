@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <input-method xmlns:android="http://schemas.android.com/apk/res/android"
-    android:settingsActivity="com.oneliton.keyboard.MainActivity">
+    android:settingsActivity="com.example.keyboard.MainActivity">
 
     <!-- Kept deliberately minimal for maximum OS-version compatibility:
          - android:subtypeId must be an INTEGER on SDK 35+ (attr format

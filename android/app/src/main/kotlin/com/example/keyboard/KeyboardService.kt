@@ -1,4 +1,4 @@
-package com.oneliton.keyboard
+package com.example.keyboard
 
 import android.content.Context
 import android.content.res.Configuration
