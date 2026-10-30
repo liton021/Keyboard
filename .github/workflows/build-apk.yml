@@ -49,14 +49,27 @@ jobs:
           ls -lh
       # Publish APK/AAB as GitHub Release assets instead of Actions artifacts.
       # Release assets are not subject to the Actions artifact storage quota
-      # that previously failed the upload step. PRs only build/test; pushes to
-      # main and manual workflow_dispatch runs publish a release.
+      # that previously failed the upload step. Same-repo PRs publish a
+      # prerelease; pushes to main publish a full release.
+      - name: Compute release tag
+        id: release
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+            echo "tag=pr-${PR_NUMBER}-build-${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+            echo "name=PR #${PR_NUMBER} build ${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=build-${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+            echo "name=OneLiton Keyboard build ${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+          fi
       - name: Publish GitHub Release
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
         uses: softprops/action-gh-release@v3
         with:
-          tag_name: build-${{ github.run_number }}
-          name: OneLiton Keyboard build ${{ github.run_number }}
+          tag_name: ${{ steps.release.outputs.tag }}
+          name: ${{ steps.release.outputs.name }}
           generate_release_notes: true
           prerelease: ${{ github.ref != 'refs/heads/main' }}
           files: |
