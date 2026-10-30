@@ -2,7 +2,7 @@ package com.example.keyboard
 
 import android.graphics.Color
 
-/** Color scheme for the keyboard surface and keys (Gboard 2026 style). */
+/** Color scheme for the keyboard surface and rectangular keys. */
 data class Palette(
     val background: Int,
     val key: Int,
@@ -10,29 +10,42 @@ data class Palette(
     val wideKey: Int,
     val wideKeyPressed: Int,
     val keyText: Int,
-    val superColor: Int
+    val superColor: Int,
+    val keyBorder: Int,
+    val wideKeyBorder: Int,
+    val accent: Int,
+    val accentPressed: Int,
+    val onAccent: Int
 ) {
     companion object {
         val light = Palette(
-            background = Color.parseColor("#F1F3F4"),
+            background = Color.parseColor("#EEF1F5"),
             key = Color.parseColor("#FFFFFF"),
-            keyPressed = Color.parseColor("#DFE2E7"),
-            wideKey = Color.parseColor("#D5DCE8"),
-            wideKeyPressed = Color.parseColor("#BFC9DA"),
-            keyText = Color.parseColor("#1F2124"),
-            superColor = Color.parseColor("#5F6368")
+            keyPressed = Color.parseColor("#D7DEE8"),
+            wideKey = Color.parseColor("#DDE4EE"),
+            wideKeyPressed = Color.parseColor("#C7D2E2"),
+            keyText = Color.parseColor("#18202B"),
+            superColor = Color.parseColor("#5A6675"),
+            keyBorder = Color.parseColor("#D8DEE7"),
+            wideKeyBorder = Color.parseColor("#C9D3E0"),
+            accent = Color.parseColor("#356AE6"),
+            accentPressed = Color.parseColor("#2857C4"),
+            onAccent = Color.parseColor("#FFFFFF")
         )
 
-        // Gboard dark: near-black bluish surface, grey keys, steel-blue
-        // function keys.
         val dark = Palette(
-            background = Color.parseColor("#14171E"),
-            key = Color.parseColor("#262B34"),
-            keyPressed = Color.parseColor("#3A4150"),
-            wideKey = Color.parseColor("#3F4C63"),
-            wideKeyPressed = Color.parseColor("#55648A"),
-            keyText = Color.parseColor("#D6DBE3"),
-            superColor = Color.parseColor("#8F99A8")
+            background = Color.parseColor("#11151C"),
+            key = Color.parseColor("#232A35"),
+            keyPressed = Color.parseColor("#364152"),
+            wideKey = Color.parseColor("#303A49"),
+            wideKeyPressed = Color.parseColor("#46556C"),
+            keyText = Color.parseColor("#F2F5F9"),
+            superColor = Color.parseColor("#A8B3C2"),
+            keyBorder = Color.parseColor("#343E4D"),
+            wideKeyBorder = Color.parseColor("#414D60"),
+            accent = Color.parseColor("#4F7BE8"),
+            accentPressed = Color.parseColor("#3D63C0"),
+            onAccent = Color.parseColor("#FFFFFF")
         )
     }
 }
