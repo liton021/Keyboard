@@ -16,8 +16,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '17'
@@ -47,43 +47,18 @@ jobs:
             mv "$f" "keyboard-${abi}-release.apk"
           done
           ls -lh
-      - name: Upload split APKs as artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: release-apks
-          path: build/app/outputs/flutter-apk/keyboard-*-release.apk
-          if-no-files-found: error
-          retention-days: 30
-      - name: Upload AAB as artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: release-aab
-          path: build/app/outputs/bundle/release/app-release.aab
-          if-no-files-found: error
-          retention-days: 30
-
-  release:
-    name: GitHub Release
-    needs: build
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    steps:
-      - name: Download APK artifacts
-        uses: actions/download-artifact@v4
-        with:
-          name: release-apks
-          path: dist/apks
-      - name: Download AAB artifact
-        uses: actions/download-artifact@v4
-        with:
-          name: release-aab
-          path: dist/aab
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
+      # Publish APK/AAB as GitHub Release assets instead of Actions artifacts.
+      # Release assets are not subject to the Actions artifact storage quota
+      # that previously failed the upload step. PRs only build/test; pushes to
+      # main and manual workflow_dispatch runs publish a release.
+      - name: Publish GitHub Release
+        if: github.event_name != 'pull_request'
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: build-${{ github.run_number }}
           name: OneLiton Keyboard build ${{ github.run_number }}
           generate_release_notes: true
+          prerelease: ${{ github.ref != 'refs/heads/main' }}
           files: |
-            dist/apks/*.apk
-            dist/aab/*.aab
+            build/app/outputs/flutter-apk/keyboard-*-release.apk
+            build/app/outputs/bundle/release/app-release.aab
