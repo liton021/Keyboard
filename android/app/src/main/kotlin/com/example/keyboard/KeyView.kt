@@ -84,6 +84,25 @@ class KeyView(context: Context) : FrameLayout(context) {
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
+    /** Update the displayed label without rebuilding the whole key. */
+    fun updateLabel(newLabel: String) {
+        for (i in 0 until childCount) {
+            val child = getChildAt(i)
+            if (child is TextView) child.text = newLabel
+        }
+    }
+
+    /** Update text/icon color without rebuilding the whole key. */
+    fun updateTextColor(color: Int) {
+        for (i in 0 until childCount) {
+            val child = getChildAt(i)
+            when (child) {
+                is TextView -> child.setTextColor(color)
+                is ImageView -> child.setColorFilter(color)
+            }
+        }
+    }
+
     fun setContent(
         label: String = "",
         sp: Float = 20f,
