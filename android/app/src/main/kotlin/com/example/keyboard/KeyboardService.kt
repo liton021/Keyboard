@@ -858,8 +858,14 @@ class KeyboardService : InputMethodService() {
         if (isShifted && out.length == 1 && out[0].isLetter()) {
             out = out.uppercase()
         }
-        ic.commitText(out, 1)
-        Log.d(TAG, "commit '$out'")
+        // Batch the edit so the editor applies it in one pass — this is what
+        // keeps fast typing from dropping characters on slow editors.
+        ic.beginBatchEdit()
+        try {
+            ic.commitText(out, 1)
+        } finally {
+            ic.endBatchEdit()
+        }
         // Drop a one-shot shift without rebuilding the whole keyboard — a full
         // rebuild on every keystroke is what made fast typing drop letters.
         val newMode = afterCommit(shiftMode)
@@ -871,8 +877,13 @@ class KeyboardService : InputMethodService() {
     }
 
     private fun commitRaw(text: String) {
-        currentInputConnection?.commitText(text, 1)
-        Log.d(TAG, "commit raw '$text'")
+        val ic = currentInputConnection ?: return
+        ic.beginBatchEdit()
+        try {
+            ic.commitText(text, 1)
+        } finally {
+            ic.endBatchEdit()
+        }
     }
 
     /** Update shift-dependent labels/active state without rebuilding the whole keyboard. */

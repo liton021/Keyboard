@@ -30,7 +30,7 @@ internal object KeyboardLayout {
     fun ShiftMode.isShifted(): Boolean = this != ShiftMode.OFF
 
     /**
-     * Transition on a shift tap.
+     * Transition on a shift tap (tap-count based, timing-independent).
      *
      * State machine (Gboard-style):
      *   OFF        -> ONE_SHOT   (single capital, then back to lower)
@@ -44,6 +44,30 @@ internal object KeyboardLayout {
         ShiftMode.OFF -> ShiftMode.ONE_SHOT
         ShiftMode.ONE_SHOT -> ShiftMode.CAPS_LOCK
         ShiftMode.CAPS_LOCK -> ShiftMode.OFF
+    }
+
+    /**
+     * Timing-aware variant: a second tap within [doubleTapMs] of the first
+     * promotes to caps lock; otherwise a fresh tap starts a one-shot shift.
+     * Returns the new mode and the timestamp to record for the next tap.
+     */
+    fun nextShiftTap(
+        mode: ShiftMode,
+        lastTapMs: Long,
+        nowMs: Long,
+        doubleTapMs: Long = 400L
+    ): Pair<ShiftMode, Long> {
+        val doubleTap = lastTapMs != 0L && (nowMs - lastTapMs) <= doubleTapMs
+        val newMode = if (doubleTap) {
+            if (mode == ShiftMode.CAPS_LOCK) ShiftMode.OFF else ShiftMode.CAPS_LOCK
+        } else {
+            when (mode) {
+                ShiftMode.CAPS_LOCK -> ShiftMode.OFF
+                else -> ShiftMode.ONE_SHOT
+            }
+        }
+        val newLast = if (doubleTap) 0L else nowMs
+        return newMode to newLast
     }
 
     /** Transition on a shift long-press: toggle caps lock. */
