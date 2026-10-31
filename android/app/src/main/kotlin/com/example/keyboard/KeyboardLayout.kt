@@ -29,24 +29,21 @@ internal object KeyboardLayout {
     /** Whether a shift mode produces uppercase letters. */
     fun ShiftMode.isShifted(): Boolean = this != ShiftMode.OFF
 
-    /** Transition on a shift tap, with double-tap detection for caps lock. */
-    fun nextShiftTap(
-        mode: ShiftMode,
-        lastTapMs: Long,
-        nowMs: Long,
-        doubleTapMs: Long = 400L
-    ): Pair<ShiftMode, Long> {
-        val doubleTap = lastTapMs != 0L && (nowMs - lastTapMs) <= doubleTapMs
-        val newMode = if (doubleTap) {
-            if (mode == ShiftMode.CAPS_LOCK) ShiftMode.OFF else ShiftMode.CAPS_LOCK
-        } else {
-            when (mode) {
-                ShiftMode.CAPS_LOCK -> ShiftMode.OFF
-                else -> ShiftMode.ONE_SHOT
-            }
-        }
-        val newLast = if (doubleTap) 0L else nowMs
-        return newMode to newLast
+    /**
+     * Transition on a shift tap.
+     *
+     * State machine (Gboard-style):
+     *   OFF        -> ONE_SHOT   (single capital, then back to lower)
+     *   ONE_SHOT   -> CAPS_LOCK  (second tap locks uppercase)
+     *   CAPS_LOCK  -> OFF        (tap again to release)
+     *
+     * Timing-independent: two consecutive taps (without typing in between)
+     * promote to caps lock, matching "1 click = one upper, 2 clicks = hold".
+     */
+    fun nextShiftTap(mode: ShiftMode): ShiftMode = when (mode) {
+        ShiftMode.OFF -> ShiftMode.ONE_SHOT
+        ShiftMode.ONE_SHOT -> ShiftMode.CAPS_LOCK
+        ShiftMode.CAPS_LOCK -> ShiftMode.OFF
     }
 
     /** Transition on a shift long-press: toggle caps lock. */

@@ -49,5 +49,42 @@ fun main() {
         )
     }
 
+    test("shift tap: off -> one-shot -> caps lock -> off") {
+        val S = KeyboardLayout.ShiftMode
+        check(KeyboardLayout.nextShiftTap(S.OFF) == S.ONE_SHOT)
+        check(KeyboardLayout.nextShiftTap(S.ONE_SHOT) == S.CAPS_LOCK)
+        check(KeyboardLayout.nextShiftTap(S.CAPS_LOCK) == S.OFF)
+    }
+
+    test("one-shot shift resets to off after a character is committed") {
+        val S = KeyboardLayout.ShiftMode
+        check(KeyboardLayout.afterCommit(S.ONE_SHOT) == S.OFF)
+        check(KeyboardLayout.afterCommit(S.CAPS_LOCK) == S.CAPS_LOCK)
+        check(KeyboardLayout.afterCommit(S.OFF) == S.OFF)
+    }
+
+    test("caps lock stays on until explicitly released") {
+        val S = KeyboardLayout.ShiftMode
+        check(KeyboardLayout.afterCommit(S.CAPS_LOCK) == S.CAPS_LOCK)
+        check(KeyboardLayout.nextShiftTap(S.CAPS_LOCK) == S.OFF)
+    }
+
+    test("long-press toggles caps lock") {
+        val S = KeyboardLayout.ShiftMode
+        check(KeyboardLayout.shiftLongPress(S.OFF) == S.CAPS_LOCK)
+        check(KeyboardLayout.shiftLongPress(S.ONE_SHOT) == S.CAPS_LOCK)
+        check(KeyboardLayout.shiftLongPress(S.CAPS_LOCK) == S.OFF)
+    }
+
+    test("auto-capitalize produces a one-shot shift") {
+        check(KeyboardLayout.autoCapitalizeMode() == KeyboardLayout.ShiftMode.ONE_SHOT)
+    }
+
+    test("only off mode is unshifted") {
+        check(!KeyboardLayout.ShiftMode.OFF.isShifted())
+        check(KeyboardLayout.ShiftMode.ONE_SHOT.isShifted())
+        check(KeyboardLayout.ShiftMode.CAPS_LOCK.isShifted())
+    }
+
     println("\n$passed keyboard layout tests passed.")
 }

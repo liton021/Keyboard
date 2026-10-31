@@ -57,7 +57,6 @@ class KeyboardService : InputMethodService() {
     private var enterKey: KeyView? = null
 
     private var shiftMode = ShiftMode.OFF
-    private var lastShiftTapMs = 0L
     private var symbolAlt = false
     private val isShifted: Boolean get() = shiftMode != ShiftMode.OFF
     private val letterKeyViews = mutableListOf<KeyView>()
@@ -158,7 +157,6 @@ class KeyboardService : InputMethodService() {
             (type and InputType.TYPE_MASK_VARIATION) ==
                 InputType.TYPE_TEXT_VARIATION_PASSWORD
         shiftMode = ShiftMode.OFF
-        lastShiftTapMs = 0L
         symbolAlt = false
         page = if (numeric) Page.SYMBOLS_1 else Page.LETTERS
         try {
@@ -422,15 +420,12 @@ class KeyboardService : InputMethodService() {
             active = isShifted,
             iconRes = R.drawable.ic_shift
         ) {
-            // tap: one-shot, or toggle caps lock on double-tap
-            val (newMode, newLast) = nextShiftTap(shiftMode, lastShiftTapMs, System.currentTimeMillis())
-            shiftMode = newMode
-            lastShiftTapMs = newLast
+            // tap: advance the shift state machine (one-shot -> caps lock -> off)
+            shiftMode = nextShiftTap(shiftMode)
             refreshShift()
         }
         key.setOnLongClickListener {
             shiftMode = shiftLongPress(shiftMode)
-            lastShiftTapMs = 0L
             refreshShift()
             true
         }
