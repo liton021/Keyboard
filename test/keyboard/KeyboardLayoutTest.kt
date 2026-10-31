@@ -49,5 +49,41 @@ fun main() {
         )
     }
 
+    test("shift tap: off -> one-shot -> caps lock -> off") {
+        check(KeyboardLayout.nextShiftTap(KeyboardLayout.ShiftMode.OFF) == KeyboardLayout.ShiftMode.ONE_SHOT)
+        check(KeyboardLayout.nextShiftTap(KeyboardLayout.ShiftMode.ONE_SHOT) == KeyboardLayout.ShiftMode.CAPS_LOCK)
+        check(KeyboardLayout.nextShiftTap(KeyboardLayout.ShiftMode.CAPS_LOCK) == KeyboardLayout.ShiftMode.OFF)
+    }
+
+    test("one-shot shift resets to off after a character is committed") {
+        check(KeyboardLayout.afterCommit(KeyboardLayout.ShiftMode.ONE_SHOT) == KeyboardLayout.ShiftMode.OFF)
+        check(KeyboardLayout.afterCommit(KeyboardLayout.ShiftMode.CAPS_LOCK) == KeyboardLayout.ShiftMode.CAPS_LOCK)
+        check(KeyboardLayout.afterCommit(KeyboardLayout.ShiftMode.OFF) == KeyboardLayout.ShiftMode.OFF)
+    }
+
+    test("caps lock stays on until explicitly released") {
+        check(KeyboardLayout.afterCommit(KeyboardLayout.ShiftMode.CAPS_LOCK) == KeyboardLayout.ShiftMode.CAPS_LOCK)
+        check(KeyboardLayout.nextShiftTap(KeyboardLayout.ShiftMode.CAPS_LOCK) == KeyboardLayout.ShiftMode.OFF)
+    }
+
+    test("long-press toggles caps lock") {
+        check(KeyboardLayout.shiftLongPress(KeyboardLayout.ShiftMode.OFF) == KeyboardLayout.ShiftMode.CAPS_LOCK)
+        check(KeyboardLayout.shiftLongPress(KeyboardLayout.ShiftMode.ONE_SHOT) == KeyboardLayout.ShiftMode.CAPS_LOCK)
+        check(KeyboardLayout.shiftLongPress(KeyboardLayout.ShiftMode.CAPS_LOCK) == KeyboardLayout.ShiftMode.OFF)
+    }
+
+    test("auto-capitalize produces a one-shot shift") {
+        check(KeyboardLayout.autoCapitalizeMode() == KeyboardLayout.ShiftMode.ONE_SHOT)
+    }
+
+    test("only off mode is unshifted") {
+        // isShifted() is a member extension; exercise it through KeyboardLayout scope.
+        KeyboardLayout.run {
+            check(!KeyboardLayout.ShiftMode.OFF.isShifted())
+            check(KeyboardLayout.ShiftMode.ONE_SHOT.isShifted())
+            check(KeyboardLayout.ShiftMode.CAPS_LOCK.isShifted())
+        }
+    }
+
     println("\n$passed keyboard layout tests passed.")
 }

@@ -29,8 +29,13 @@ import com.example.keyboard.KeyboardLayout.LETTER_ROW1
 import com.example.keyboard.KeyboardLayout.LETTER_ROW2
 import com.example.keyboard.KeyboardLayout.LETTER_ROW3
 import com.example.keyboard.KeyboardLayout.NUMBERS
+import com.example.keyboard.KeyboardLayout.ShiftMode
+import com.example.keyboard.KeyboardLayout.afterCommit
+import com.example.keyboard.KeyboardLayout.autoCapitalizeMode
 import com.example.keyboard.KeyboardLayout.letterLabel
+import com.example.keyboard.KeyboardLayout.nextShiftTap
 import com.example.keyboard.KeyboardLayout.secondRowInset
+import com.example.keyboard.KeyboardLayout.shiftLongPress
 import org.json.JSONArray
 import java.io.File
 
@@ -51,9 +56,11 @@ class KeyboardService : InputMethodService() {
     private var container: LinearLayout? = null
     private var enterKey: KeyView? = null
 
-    private var isShifted = false
-    private var oneShotShift = false
+    private var shiftMode = ShiftMode.OFF
     private var symbolAlt = false
+    private val isShifted: Boolean get() = shiftMode != ShiftMode.OFF
+    private val letterKeyViews = mutableListOf<KeyView>()
+    private var shiftKeyView: KeyView? = null
     private var page = Page.LETTERS
     private var passwordField = false
 
@@ -149,8 +156,7 @@ class KeyboardService : InputMethodService() {
         passwordField =
             (type and InputType.TYPE_MASK_VARIATION) ==
                 InputType.TYPE_TEXT_VARIATION_PASSWORD
-        isShifted = false
-        oneShotShift = false
+        shiftMode = ShiftMode.OFF
         symbolAlt = false
         page = if (numeric) Page.SYMBOLS_1 else Page.LETTERS
         try {
@@ -189,6 +195,8 @@ class KeyboardService : InputMethodService() {
 
     private fun rebuild() {
         val root = container ?: return
+        letterKeyViews.clear()
+        shiftKeyView = null
         root.setBackgroundColor(palette().background)
         root.removeAllViews()
         root.addView(toolbarRow())
@@ -367,6 +375,7 @@ class KeyboardService : InputMethodService() {
         }
         val comma = makeKey(weight = 1f, wide = true, label = ",", sp = 22f, rowHeightDp = BOTTOM_ROW_DP) {
             commitRaw(",")
+            returnToLettersIfNeeded()
         }
         val pageKey = makeKey(weight = 1f, wide = true, label = pageTarget, sp = 11f, bold = true, rowHeightDp = BOTTOM_ROW_DP) {
             page = if (page == Page.SYMBOLS_1) Page.SYMBOLS_2 else Page.SYMBOLS_1
@@ -378,9 +387,11 @@ class KeyboardService : InputMethodService() {
         }
         val dot = makeKey(weight = 1f, wide = true, label = ".", sp = 22f, rowHeightDp = BOTTOM_ROW_DP) {
             commitRaw(".")
+            returnToLettersIfNeeded()
         }
         enterKey = makeKey(weight = 1.5f, wide = true, accent = true, iconRes = R.drawable.ic_enter, rowHeightDp = BOTTOM_ROW_DP) {
             pressEnter()
+            returnToLettersIfNeeded()
         }
         return rowOf(abc, comma, pageKey, space, dot, enterKey!!, heightDp = BOTTOM_ROW_DP)
     }
@@ -389,6 +400,8 @@ class KeyboardService : InputMethodService() {
         // The visible label must follow shift just like the committed character.
         val label = letterLabel(c, isShifted)
         val key = makeKey(weight = 1f, label = label, sp = 21f, superScript = superDigit) { commitChar(c) }
+        key.tag = c
+        letterKeyViews += key
         if (superDigit != null) {
             // Gboard-style: tap = letter, long-press = the superscript number
             key.setOnLongClickListener {
@@ -399,20 +412,28 @@ class KeyboardService : InputMethodService() {
         return key
     }
 
-    private fun shiftKey(): KeyView =
-        makeKey(weight = EDGE_KEY_WEIGHT, wide = true, active = isShifted, iconRes = R.drawable.ic_shift) {
-            isShifted = !isShifted
-            oneShotShift = false
-            rebuild()
-        }.also { key ->
-            key.setOnLongClickListener {
-                // one-shot shift: capitalize only the next character
-                isShifted = true
-                oneShotShift = true
-                rebuild()
-                true
-            }
+    private fun shiftKey(): KeyView {
+        val p = palette()
+        val key = makeKey(
+            weight = EDGE_KEY_WEIGHT,
+            wide = true,
+            active = isShifted,
+            iconRes = R.drawable.ic_shift
+        ) {
+            // tap: advance the shift state machine (one-shot -> caps lock -> off)
+            shiftMode = nextShiftTap(shiftMode)
+            refreshShift()
         }
+        key.setOnLongClickListener {
+            shiftMode = shiftLongPress(shiftMode)
+            refreshShift()
+            true
+        }
+        shiftKeyView = key
+        // ensure colors reflect current state
+        refreshShift()
+        return key
+    }
 
     private fun backspaceKey(): KeyView {
         val key = makeKey(weight = EDGE_KEY_WEIGHT, wide = true, iconRes = R.drawable.ic_backspace) {
@@ -437,7 +458,12 @@ class KeyboardService : InputMethodService() {
         s.split(" ").map { symbolKey(it) }.toTypedArray()
 
     private fun symbolKey(c: String): KeyView =
-        makeKey(weight = 1f, label = c, sp = 18f) { commitRaw(c) }
+        makeKey(weight = 1f, label = c, sp = 18f) {
+            commitRaw(c)
+            // Selecting any number/symbol from a symbol page should immediately
+            // return to the letter page instead of leaving the user there.
+            returnToLettersIfNeeded()
+        }
 
     private fun makeKey(
         weight: Float,
@@ -832,19 +858,54 @@ class KeyboardService : InputMethodService() {
         if (isShifted && out.length == 1 && out[0].isLetter()) {
             out = out.uppercase()
         }
-        ic.commitText(out, 1)
-        Log.d(TAG, "commit '$out'")
-        if (oneShotShift) {
-            isShifted = false
-            oneShotShift = false
-            rebuild()
+        // Batch the edit so the editor applies it in one pass — this is what
+        // keeps fast typing from dropping characters on slow editors.
+        ic.beginBatchEdit()
+        try {
+            ic.commitText(out, 1)
+        } finally {
+            ic.endBatchEdit()
+        }
+        // Drop a one-shot shift without rebuilding the whole keyboard — a full
+        // rebuild on every keystroke is what made fast typing drop letters.
+        val newMode = afterCommit(shiftMode)
+        if (newMode != shiftMode) {
+            shiftMode = newMode
+            refreshShift()
         }
         maybeAutoCapitalize()
     }
 
     private fun commitRaw(text: String) {
-        currentInputConnection?.commitText(text, 1)
-        Log.d(TAG, "commit raw '$text'")
+        val ic = currentInputConnection ?: return
+        ic.beginBatchEdit()
+        try {
+            ic.commitText(text, 1)
+        } finally {
+            ic.endBatchEdit()
+        }
+    }
+
+    /** Update shift-dependent labels/active state without rebuilding the whole keyboard. */
+    private fun refreshShift() {
+        val shifted = isShifted
+        for (key in letterKeyViews) {
+            val c = key.tag as? String ?: continue
+            key.updateLabel(letterLabel(c, shifted))
+        }
+        val p = palette()
+        shiftKeyView?.let { key ->
+            key.active = shifted
+            key.updateTextColor(if (shifted) p.onAccent else p.keyText)
+        }
+    }
+
+    /** Return from a number/symbol page to letters after a key commits text. */
+    private fun returnToLettersIfNeeded() {
+        if (page == Page.LETTERS) return
+        page = Page.LETTERS
+        symbolAlt = false
+        rebuild()
     }
 
     private fun pressEnter() {
@@ -864,9 +925,8 @@ class KeyboardService : InputMethodService() {
             before[before.length - 1] == ' ' &&
             before[before.length - 2] in ".!?"
         ) {
-            isShifted = true
-            oneShotShift = true
-            rebuild()
+            shiftMode = autoCapitalizeMode()
+            refreshShift()
         }
     }
 
