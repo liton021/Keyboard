@@ -24,6 +24,13 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.LinearLayout
 import android.widget.Space
 import android.widget.TextView
+import com.example.keyboard.KeyboardLayout.EDGE_KEY_WEIGHT
+import com.example.keyboard.KeyboardLayout.LETTER_ROW1
+import com.example.keyboard.KeyboardLayout.LETTER_ROW2
+import com.example.keyboard.KeyboardLayout.LETTER_ROW3
+import com.example.keyboard.KeyboardLayout.NUMBERS
+import com.example.keyboard.KeyboardLayout.letterLabel
+import com.example.keyboard.KeyboardLayout.secondRowInset
 import org.json.JSONArray
 import java.io.File
 
@@ -111,7 +118,7 @@ class KeyboardService : InputMethodService() {
             container = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 setBackgroundColor(palette().background)
-                setPadding(dp(8), dp(6), dp(8), dp(10))
+                setPadding(dp(6), dp(6), dp(6), dp(6))
             }
             rebuild()
             return container!!
@@ -285,7 +292,11 @@ class KeyboardService : InputMethodService() {
         rowOf(*LETTER_ROW1.indices.map { i -> letterKey(LETTER_ROW1[i].toString(), NUMBERS[i].toString()) }.toTypedArray())
 
     private fun letterRow2(): LinearLayout =
-        rowOf(spacer(0.2f), *LETTER_ROW2.map { c -> letterKey(c.toString(), null) }.toTypedArray())
+        rowOf(
+            spacer(secondRowInset()),
+            *LETTER_ROW2.map { c -> letterKey(c.toString(), null) }.toTypedArray(),
+            spacer(secondRowInset())
+        )
 
     private fun letterRow3(): LinearLayout =
         rowOf(shiftKey(), *LETTER_ROW3.map { c -> letterKey(c.toString(), null) }.toTypedArray(), backspaceKey())
@@ -342,7 +353,7 @@ class KeyboardService : InputMethodService() {
         val dot = makeKey(weight = 1f, wide = true, label = ".", sp = 22f, rowHeightDp = BOTTOM_ROW_DP) {
             commitRaw(".")
         }
-        enterKey = makeKey(weight = 1.5f, wide = true, iconRes = R.drawable.ic_enter, rowHeightDp = BOTTOM_ROW_DP) {
+        enterKey = makeKey(weight = 1.5f, wide = true, accent = true, iconRes = R.drawable.ic_enter, rowHeightDp = BOTTOM_ROW_DP) {
             pressEnter()
         }
         return rowOf(mode, emoji, globe, space, dot, enterKey!!, heightDp = BOTTOM_ROW_DP)
@@ -368,14 +379,16 @@ class KeyboardService : InputMethodService() {
         val dot = makeKey(weight = 1f, wide = true, label = ".", sp = 22f, rowHeightDp = BOTTOM_ROW_DP) {
             commitRaw(".")
         }
-        enterKey = makeKey(weight = 1.5f, wide = true, iconRes = R.drawable.ic_enter, rowHeightDp = BOTTOM_ROW_DP) {
+        enterKey = makeKey(weight = 1.5f, wide = true, accent = true, iconRes = R.drawable.ic_enter, rowHeightDp = BOTTOM_ROW_DP) {
             pressEnter()
         }
         return rowOf(abc, comma, pageKey, space, dot, enterKey!!, heightDp = BOTTOM_ROW_DP)
     }
 
     private fun letterKey(c: String, superDigit: String?): KeyView {
-        val key = makeKey(weight = 1f, label = c, superScript = superDigit) { commitChar(c) }
+        // The visible label must follow shift just like the committed character.
+        val label = letterLabel(c, isShifted)
+        val key = makeKey(weight = 1f, label = label, sp = 21f, superScript = superDigit) { commitChar(c) }
         if (superDigit != null) {
             // Gboard-style: tap = letter, long-press = the superscript number
             key.setOnLongClickListener {
@@ -387,7 +400,7 @@ class KeyboardService : InputMethodService() {
     }
 
     private fun shiftKey(): KeyView =
-        makeKey(weight = 1.5f, wide = true, active = isShifted, iconRes = R.drawable.ic_shift) {
+        makeKey(weight = EDGE_KEY_WEIGHT, wide = true, active = isShifted, iconRes = R.drawable.ic_shift) {
             isShifted = !isShifted
             oneShotShift = false
             rebuild()
@@ -402,7 +415,7 @@ class KeyboardService : InputMethodService() {
         }
 
     private fun backspaceKey(): KeyView {
-        val key = makeKey(weight = 1.5f, wide = true, iconRes = R.drawable.ic_backspace) {
+        val key = makeKey(weight = EDGE_KEY_WEIGHT, wide = true, iconRes = R.drawable.ic_backspace) {
             currentInputConnection?.deleteSurroundingText(1, 0)
         }
         key.setOnLongClickListener {
@@ -432,6 +445,7 @@ class KeyboardService : InputMethodService() {
         wide: Boolean = false,
         flat: Boolean = false,
         active: Boolean = false,
+        accent: Boolean = false,
         label: String = "",
         sp: Float = 20f,
         bold: Boolean = false,
@@ -441,16 +455,25 @@ class KeyboardService : InputMethodService() {
         onClick: (() -> Unit)? = null
     ): KeyView {
         val p = palette()
+        val highlighted = active || accent
         val key = KeyView(this).apply {
             keyColors = when {
+                highlighted -> p.accent to p.accentPressed
                 flat -> 0x00000000 to p.wideKeyPressed
                 wide -> p.wideKey to p.wideKeyPressed
                 else -> p.key to p.keyPressed
             }
-            this.active = active
-            cornerRadiusDp = 16f
+            borderColor = when {
+                highlighted -> p.accentPressed
+                flat -> 0x00000000
+                wide -> p.wideKeyBorder
+                else -> p.keyBorder
+            }
+            activeBorderColor = borderColor
+            this.active = highlighted
+            cornerRadiusDp = KEY_CORNER_RADIUS_DP
             layoutParams = LinearLayout.LayoutParams(0, dp(rowHeightDp), weight).apply {
-                // visible gaps between keys, Gboard-style
+                // Equal horizontal/vertical gutters keep the grid rectangular.
                 leftMargin = dp(KEY_MARGIN_DP)
                 rightMargin = dp(KEY_MARGIN_DP)
             }
@@ -462,8 +485,8 @@ class KeyboardService : InputMethodService() {
             superScript = superScript,
             iconRes = iconRes,
             iconDp = iconDp,
-            labelColor = p.keyText,
-            superColor = p.superColor
+            labelColor = if (highlighted) p.onAccent else p.keyText,
+            superColor = if (highlighted) p.onAccent else p.superColor
         )
         key.setOnClickListener {
             if (onClick == null) return@setOnClickListener
@@ -948,19 +971,15 @@ class KeyboardService : InputMethodService() {
                 "transcript text — no explanations, labels, timestamps or language names. " +
                 "Keep the original language of the speech."
 
-        const val KEY_ROW_DP = 58
-        const val BOTTOM_ROW_DP = 66
-        const val TOOLBAR_ROW_DP = 44
+        const val KEY_ROW_DP = 54
+        const val BOTTOM_ROW_DP = 58
+        const val TOOLBAR_ROW_DP = 42
         const val ROW_GAP_DP = 4
         const val KEY_MARGIN_DP = 2
+        const val KEY_CORNER_RADIUS_DP = 6f
         const val BREATH_BAR_DP = 36
         const val BACKSPACE_START_MS = 400L
         const val BACKSPACE_REPEAT_MS = 55L
-
-        private const val LETTER_ROW1 = "qwertyuiop"
-        private const val LETTER_ROW2 = "asdfghjkl"
-        private const val LETTER_ROW3 = "zxcvbnm"
-        private const val NUMBERS = "1234567890"
 
         private enum class Page { LETTERS, SYMBOLS_1, SYMBOLS_2 }
         private enum class VoiceState { IDLE, RECORDING, TRANSCRIBING }

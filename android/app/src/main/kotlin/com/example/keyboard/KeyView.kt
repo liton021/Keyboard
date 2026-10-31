@@ -1,6 +1,7 @@
 package com.example.keyboard
 
 import android.content.Context
+import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
@@ -11,26 +12,38 @@ import android.widget.ImageView
 import android.widget.TextView
 
 /**
- * A single keyboard key: a rounded-rect surface (normal / pressed / active
- * states) that can show a centered label, an icon, or a small superscript
- * (for Gboard-style number-on-letter keys).
+ * A single keyboard key: a lightly rounded rectangular surface with normal,
+ * pressed and active border states. It can show a centered label, an icon, or
+ * a small superscript (for number-on-letter keys).
  */
 class KeyView(context: Context) : FrameLayout(context) {
 
     /** normal color to pressed color (use 0-alpha normal for flat/toolbar keys) */
-    var keyColors: Pair<Int, Int> = (0 to 0)
+    var keyColors: Pair<Int, Int> = (Color.TRANSPARENT to Color.TRANSPARENT)
         set(value) {
             field = value
             applyBackground()
         }
 
-    var cornerRadiusDp: Float = 16f
+    var borderColor: Int = Color.TRANSPARENT
         set(value) {
             field = value
             applyBackground()
         }
 
-    /** highlighted state (shift on, symbol-shift on) */
+    var activeBorderColor: Int = Color.TRANSPARENT
+        set(value) {
+            field = value
+            applyBackground()
+        }
+
+    var cornerRadiusDp: Float = 6f
+        set(value) {
+            field = value
+            applyBackground()
+        }
+
+    /** highlighted state (shift on, symbol-shift on, recording, return) */
     var active: Boolean = false
         set(value) {
             field = value
@@ -60,13 +73,13 @@ class KeyView(context: Context) : FrameLayout(context) {
         )
         normalBg.cornerRadius = radius
         pressedBg.cornerRadius = radius
-        if (active) {
-            normalBg.setColor(keyColors.second)
-            pressedBg.setColor(keyColors.second)
-        } else {
-            normalBg.setColor(keyColors.first)
-            pressedBg.setColor(keyColors.second)
-        }
+        normalBg.setColor(keyColors.first)
+        pressedBg.setColor(keyColors.second)
+
+        val strokeColor = if (active) activeBorderColor else borderColor
+        val strokeWidth = dp(1)
+        normalBg.setStroke(strokeWidth, strokeColor)
+        pressedBg.setStroke(strokeWidth, strokeColor)
     }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
@@ -114,13 +127,14 @@ class KeyView(context: Context) : FrameLayout(context) {
                 setTextColor(superColor)
                 gravity = Gravity.CENTER
                 maxLines = 1
+                includeFontPadding = false
             }
             val lp = LayoutParams(
                 LayoutParams.WRAP_CONTENT,
                 LayoutParams.WRAP_CONTENT,
                 Gravity.TOP or Gravity.END
             )
-            lp.topMargin = dp(3)
+            lp.topMargin = dp(4)
             lp.rightMargin = dp(5)
             addView(sup, lp)
         }

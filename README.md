@@ -52,7 +52,10 @@ app is the settings/launcher UI; the keyboard itself is a native Kotlin
 - Two symbol pages (1234 page included) + `=\<` alternate symbol set
 - Bottom row: `?123` · emoji · globe (opens the system IME picker) ·
   "English" spacebar · `.` · return icon
-- Toggle shift (long-press = one-shot), auto-capitalize after `. ! ?`
+- Toggle shift (long-press = one-shot); key labels switch between lowercase
+  and uppercase immediately, auto-capitalize after `. ! ?`
+- Rectangular keys with small 6dp corners, even gutters, a centered home row,
+  and accent-colored shift / return states
 - Backspace with long-press auto-repeat
 - Auto-switches to the number layout in number/datetime fields
 - Enter key respects the field's action (`Done` / `Go` / `Send` / `Next` …)
@@ -68,13 +71,16 @@ app is the settings/launcher UI; the keyboard itself is a native Kotlin
 ```
 lib/main.dart                     Flutter settings app + MethodChannel
 test/widget_test.dart             Smoke test for the settings screen
+test/keyboard/KeyboardLayoutTest.kt  JVM tests for shift labels + row alignment
 scripts/check_toolchain.sh        Verifies local Flutter/JDK/SDK versions
+scripts/test_keyboard_layout.sh   Runs the keyboard layout regressions
 android/app/src/main/
 ├── AndroidManifest.xml           Declares the IME <service> + BIND_INPUT_METHOD
 ├── kotlin/com/example/keyboard/
 │   ├── MainActivity.kt           Flutter host activity (channel: oneliton/keyboard)
 │   ├── KeyboardService.kt        The IME: layout, key handling, text commit
-│   ├── KeyView.kt                Rounded key widget with pressed state
+│   ├── KeyboardLayout.kt         Pure letter-label + row-alignment rules
+│   ├── KeyView.kt                Rectangular key widget with pressed state
 │   └── Palette.kt                Light/dark colors
 └── res/
     ├── xml/method.xml            IME metadata + English subtype
@@ -82,6 +88,17 @@ android/app/src/main/
     ├── values/styles.xml         Flutter launch/normal themes
     └── drawable/launch_background.xml
 ```
+
+## Layout regression tests
+
+The shift-label and row-alignment rules are pure Kotlin and can be tested
+without an emulator:
+
+```bash
+./scripts/test_keyboard_layout.sh   # requires kotlinc + java on PATH
+```
+
+CI runs the same tests before building the APKs.
 
 ## Building
 
@@ -175,8 +192,11 @@ flutter build apk --debug      # or --release with signing config
 
 - **Add a key / row** — edit `rebuild()` / the row builders in
   `KeyboardService.kt`; each key is one `makeKey(label, weight) { … }` call.
-- **Colors** — `Palette.kt` (light + dark), corner radius and sizing in
-  `makeKey()`.
+- **Colors** — `Palette.kt` (light + dark). Corner radius, row heights and
+  gutters are constants in `KeyboardService.kt` (`KEY_CORNER_RADIUS_DP`,
+  `KEY_ROW_DP`, `ROW_GAP_DP`, `KEY_MARGIN_DP`).
+- **Shift labels / row alignment** — `KeyboardLayout.kt`; run
+  `./scripts/test_keyboard_layout.sh` after changing either.
 - **More languages** — add `<subtype>` entries in `res/xml/method.xml` and
   branch layouts on `onCurrentInputMethodSubtypeChanged` (roadmap).
 
