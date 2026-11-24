@@ -87,6 +87,8 @@ jobs:
         with:
           tag_name: ${{ steps.release.outputs.tag }}
           name: ${{ steps.release.outputs.name }}
+          # Manual/PR builds must tag the commit actually built, not default main.
+          target_commitish: ${{ github.sha }}
           generate_release_notes: true
           prerelease: ${{ github.ref != 'refs/heads/main' }}
           files: |
