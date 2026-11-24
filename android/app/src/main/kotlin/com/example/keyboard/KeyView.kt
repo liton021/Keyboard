@@ -50,6 +50,10 @@ class KeyView(context: Context) : FrameLayout(context) {
             applyBackground()
         }
 
+    // The main label and the superscript are separate TextViews. Keep a
+    // reference to the former so shift refreshes never overwrite number hints.
+    private var labelView: TextView? = null
+
     private val normalBg = GradientDrawable().apply {
         shape = GradientDrawable.RECTANGLE
     }
@@ -84,12 +88,9 @@ class KeyView(context: Context) : FrameLayout(context) {
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
-    /** Update the displayed label without rebuilding the whole key. */
+    /** Update only the main label, leaving any superscript untouched. */
     fun updateLabel(newLabel: String) {
-        for (i in 0 until childCount) {
-            val child = getChildAt(i)
-            if (child is TextView) child.text = newLabel
-        }
+        labelView?.text = newLabel
     }
 
     /** Update text/icon color without rebuilding the whole key. */
@@ -114,6 +115,7 @@ class KeyView(context: Context) : FrameLayout(context) {
         superColor: Int
     ) {
         removeAllViews()
+        labelView = null
         if (iconRes != 0) {
             val img = ImageView(getContext()).apply {
                 setImageResource(iconRes)
@@ -134,6 +136,7 @@ class KeyView(context: Context) : FrameLayout(context) {
                 includeFontPadding = false
                 maxLines = 1
             }
+            labelView = tv
             addView(
                 tv,
                 LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER)

@@ -34,11 +34,17 @@ app is the settings/launcher UI; the keyboard itself is a native Kotlin
 
 ## Features (v2 — Gboard-2026 style)
 
-- Top toolbar: **mic · live recording timer · send** — voice dictation
+- **One top row**: tools when idle; up to three offline word suggestions while
+  typing. Tap `⋯` to reopen tools in that same row. During voice input the row
+  instead shows cancel, the recording timer and send; the keyboard never gains
+  a second suggestion row. Suggestions replace only the active composed word;
+  there is no automatic correction or personal learning.
+- **English and Bengali phonetic input**: tap the globe to switch languages and
+  type `ami` → `আমি`, `bangla` → `বাংলা`, `kkh` → `ক্ষ`. Hold the globe to
+  open Android's keyboard picker. The spacebar shows the active language.
 - **Voice input (BYOK)**: tap mic → record (auto-stops at 3:00, or send
-  early; tap mic again to cancel) → your own Gemini API key transcribes it →
-  the text is typed into the field. No language selection — Gemini detects
-  the language automatically
+  early; tap `×` to cancel) → your own Gemini API key transcribes it →
+  the text is typed into the field. Gemini detects the spoken language.
 - **Set the key from the keyboard**: tap the **gear** on the toolbar (or
   hold the mic / tap the mic when no key is set) → native key/model screen
   with Test + Save. The key is stored in a plain file inside the keyboard's
@@ -50,21 +56,31 @@ app is the settings/launcher UI; the keyboard itself is a native Kotlin
 - QWERTY with **number superscripts** (q¹ w² … p⁰): tap = letter,
   **long-press = the number**
 - Two symbol pages (1234 page included) + `=\<` alternate symbol set
-- Bottom row: `?123` · emoji · globe (opens the system IME picker) ·
-  "English" spacebar · `.` · return icon
-- Toggle shift (long-press = one-shot); key labels switch between lowercase
-  and uppercase immediately, auto-capitalize after `. ! ?`
+- Bottom row: `?123` · emoji (not implemented yet) · language globe ·
+  language-labelled spacebar · `.` / `।` · return icon. In Bangla text, hold
+  a symbol-page digit for `০–৯`; hold `।` for an English full stop.
+- Toggle shift (long-press toggles caps lock); key labels switch between
+  lowercase and uppercase immediately. English auto-capitalizes after `. ! ?`.
 - Rectangular keys with small 6dp corners, even gutters, a centered home row,
   and accent-colored shift / return states
-- Backspace with long-press auto-repeat
-- Auto-switches to the number layout in number/datetime fields
+- Backspace with long-press auto-repeat; composing Bangla deletes one phonetic
+  keystroke. Committed non-sensitive text uses Android's Unicode character
+  boundaries; password/PIN deletion does not read preceding characters.
+- Number, date and phone fields stay on the symbol page after a digit; both
+  symbol pages have backspace
 - Enter key respects the field's action (`Done` / `Go` / `Send` / `Next` …)
 - Haptic feedback + optional key sound (toggles in the app)
 - Light / dark / system theme (applied live, no rebuild)
 - 36dp breathing strip below the keys (space for the system IME switcher)
-- Permissions: microphone + internet only, both for voice dictation
-  (mic is requested from the app; nothing is uploaded anywhere except the
-  user's own Gemini API)
+- Suggestions and phonetic typing run locally, without a network or learned
+  history. Standard password/PIN fields disable suggestions, composing and
+  voice; `NO_SUGGESTIONS`, email and URL fields do not show word suggestions.
+- Microphone + internet permissions are for voice dictation. Audio is uploaded
+  when the user sends a recording, or when the three-minute limit auto-sends
+  it, to their configured Gemini API. A cancelled/in-flight transcription is
+  ignored if the editor changes; a request already sent cannot be retracted.
+  In the same editor, a transcript is inserted at the current cursor/selection,
+  so avoid moving the cursor or selecting text while transcribing.
 
 ## Project structure
 
@@ -72,8 +88,16 @@ app is the settings/launcher UI; the keyboard itself is a native Kotlin
 lib/main.dart                     Flutter settings app + MethodChannel
 test/widget_test.dart             Smoke test for the settings screen
 test/keyboard/KeyboardLayoutTest.kt  JVM tests for shift labels + row alignment
+test/keyboard/KeyViewTest.kt      JVM tests for the real key's label and number hint
+test/keyboard/TypingEngineTest.kt    Phonetic corpus + offline dictionary tests
+test/keyboard/EditingSessionTest.kt  Composition and sensitive-field tests
+test/keyboard/KeyboardUiStateTest.kt Single-row, async and candidate-safety tests
+test/keyboard/verify_subtypes.py   Checks Android IME subtype metadata
+test/keyboard/android-stubs/      Minimal Android stand-ins for JVM tests
 scripts/check_toolchain.sh        Verifies local Flutter/JDK/SDK versions
-scripts/test_keyboard_layout.sh   Runs the keyboard layout regressions
+scripts/test_keyboard_layout.sh   Runs the keyboard regression suites
+scripts/build_avro_rules.py       Regenerates TSV from the bundled Avro grammar
+THIRD_PARTY.md                    Sources, pinned commits and licences
 android/app/src/main/
 ├── AndroidManifest.xml           Declares the IME <service> + BIND_INPUT_METHOD
 ├── kotlin/com/example/keyboard/
@@ -81,24 +105,39 @@ android/app/src/main/
 │   ├── KeyboardService.kt        The IME: layout, key handling, text commit
 │   ├── KeyboardLayout.kt         Pure letter-label + row-alignment rules
 │   ├── KeyView.kt                Rectangular key widget with pressed state
+│   ├── ComposingSession.kt       Current-word composition / safe fallback
+│   ├── PhoneticEngine.kt         Avro-compatible Bengali rule interpreter
+│   ├── SuggestionEngine.kt       Offline prefix-completion indexes
+│   ├── EditorPolicy.kt           Field-specific privacy and input rules
+│   ├── KeyboardUiState.kt        Single-row UI and safe-candidate decisions
+│   ├── AsyncStamp.kt             Async editor-session / request guards
 │   └── Palette.kt                Light/dark colors
+├── assets/                       Avro grammar, dictionaries and licences
 └── res/
-    ├── xml/method.xml            IME metadata + English subtype
+    ├── xml/method.xml            IME metadata + English/Bengali subtypes
     ├── values/strings.xml        App + IME labels
     ├── values/styles.xml         Flutter launch/normal themes
     └── drawable/launch_background.xml
 ```
 
-## Layout regression tests
+## Keyboard regression tests
 
-The shift-label and row-alignment rules are pure Kotlin and can be tested
-without an emulator:
+The JVM suites cover shift and number hints, 413 upstream Avro reference cases,
+real offline dictionaries, composition/backspace/fallback, sensitive-field
+policy, async guards and the one-row state machine. A separate check verifies
+IME subtype attributes. `KeyView` is exercised with minimal Android view
+stand-ins. Run them without an emulator:
 
 ```bash
-./scripts/test_keyboard_layout.sh   # requires kotlinc + java on PATH
+./scripts/test_keyboard_layout.sh   # requires python3, kotlinc and java on PATH
 ```
 
-CI runs the same tests before building the APKs.
+CI runs the same tests before building the APKs. The stand-ins do **not** test
+Android rendering, the real `InputConnection`, subtype switching, microphone
+code or touch. Before release, test on Android devices/emulators: all number
+hints and long-presses; English and Bengali composition and candidate taps;
+cursor/selection changes; password/PIN and number fields; orientation; and
+record/cancel/send while switching or closing editors.
 
 ## Building
 
@@ -152,14 +191,21 @@ flutter pub get
 flutter build apk --debug      # or --release with signing config
 ```
 
+GitHub Actions also builds a universal APK alongside the per-ABI APKs and
+App Bundle. The generated Flutter scaffold currently signs release builds with
+its **debug key**: these APKs are for testing, not production distribution,
+and may not update an existing installation signed with a different key.
+Configure a persistent release signing key before publishing to users.
+
 > **Changing the application id (org):** if you run `flutter create .` with a
 > custom `--org`, the Gradle namespace changes and the IME breaks with
 > `ClassNotFoundException: …KeyboardService` (the manifest resolves
 > `.KeyboardService` against the namespace). In that case, keep the org
-> **and** move the Kotlin sources to the matching package, update the four
-> `package` declarations, and set `android:settingsActivity` in
-> `android/app/src/main/res/xml/method.xml` to the fully-qualified
-> `MainActivity`. Easiest: don't change the org — use `com.example.keyboard`.
+> **and** move the Kotlin sources to the matching package, update their
+> `package` declarations and imports (including JVM tests), and set
+> `android:settingsActivity` in `android/app/src/main/res/xml/method.xml` to
+> the fully-qualified `MainActivity`. Easiest: don't change the org — use
+> `com.example.keyboard`.
 
 > If you upgrade Flutter far past 3.47 (e.g. 3.50+), re-run `flutter create .`
 > and `flutter pub get`, then build — the generated scaffolding always tracks
@@ -172,7 +218,13 @@ flutter build apk --debug      # or --release with signing config
 2. Focus any text field in any app.
 3. Open the keyboard switcher (⌨ icon / long-press the field) → pick
    **OneLiton Keyboard**.
-4. Tweak haptics/sound/theme in the app — changes apply the next time the
+4. Tap the globe to switch **English ↔ বাংলা**. In বাংলা mode, type `ami` for
+   `আমি`. Avro is case-sensitive for some keys: `t` → `ত`, `T` → `ট`, and
+   `bhalO` → `ভালো`. Hold the globe for Android's keyboard picker. Password,
+   PIN, URL and email fields temporarily use direct English input.
+5. While typing, choose an offline suggestion or tap `⋯` for voice/settings.
+   A candidate replaces the current composed word without adding a space.
+6. Tweak haptics/sound/theme in the app — changes apply the next time the
    keyboard opens.
 
 ## How the keyboard inserts text
@@ -182,9 +234,10 @@ flutter build apk --debug      # or --release with signing config
 | Concern | API used |
 |---|---|
 | Key grid | `onCreateInputView()` returns a `LinearLayout` of `KeyView`s |
-| Insert a character | `currentInputConnection.commitText("a", 1)` |
-| Backspace | `deleteSurroundingText(1, 0)` (repeat via `Handler`) |
-| Enter | `sendDefaultEditorAction(true)`, fallback to raw `KEYCODE_ENTER` |
+| Insert a word | `setComposingText()` for eligible text fields; direct `commitText()` for sensitive fields |
+| Candidate | Verify the active composing range and cursor, then `commitText()` the selected word |
+| Backspace | Undo one phonetic key; otherwise use ICU boundaries, or delete one code point without reading a password/PIN (repeat via `Handler`) |
+| Enter | Finish composition, then `sendDefaultEditorAction(true)`, fallback to raw `KEYCODE_ENTER` |
 | Field type detection | `onStartInputView(EditorInfo)` (`TYPE_CLASS_NUMBER`, `…_PASSWORD`) |
 | Haptics | `performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)` |
 
@@ -197,16 +250,24 @@ flutter build apk --debug      # or --release with signing config
   `KEY_ROW_DP`, `ROW_GAP_DP`, `KEY_MARGIN_DP`).
 - **Shift labels / row alignment** — `KeyboardLayout.kt`; run
   `./scripts/test_keyboard_layout.sh` after changing either.
-- **More languages** — add `<subtype>` entries in `res/xml/method.xml` and
-  branch layouts on `onCurrentInputMethodSubtypeChanged` (roadmap).
+- **More languages** — add `<subtype>` entries in `res/xml/method.xml`, a
+  language/engine in the native IME, and selection/sensitive-field tests.
+- **Bundled dictionaries and grammar** — see `THIRD_PARTY.md` for sources,
+  notices and licences; regenerate the Avro TSV with `scripts/build_avro_rules.py`.
+  The dictionary lists' underlying provenance still needs independent review
+  before distribution.
 
 ## Roadmap
 
-- [ ] Candidates/suggestion strip (on-the-fly dictionary)
+- [x] Offline, single-row English/Bengali word completions
+- [x] Bengali phonetic typing and language switching
+- [ ] Physical-device and cross-editor verification of the new IME behavior
+- [ ] Direct Bengali national/Probhat layout and next-word prediction
 - [ ] Emoji page
-- [ ] Additional language subtypes (Bengali, Hindi, …)
-- [ ] Clipboard + swipe actions
-- [ ] Custom themes in the app
+- [ ] Additional languages, clipboard + swipe actions, custom themes
+
+The earlier design and remaining work are in the
+[Bengali typing plan](docs/keyboard-typing-plan.bn.md).
 
 ## Troubleshooting
 
@@ -231,7 +292,6 @@ adb logcat -s OneLitonIME
 | `onCreateInputView` | the system asked for the key grid — the next line should be `onStartInputView inputType=…` |
 | `onStartInputView` **missing** | the IME was never bound — it isn't actually enabled/selected yet |
 | `rebuild failed` / `onCreateInputView failed` | layout exception — the full stack trace follows; the keyboard shows a fallback message instead of crashing |
-| `commit 'a'` | the character was delivered to the target app; if it still doesn't appear, the target app is filtering input |
 | `Uncaught exception on Thread[…], …` + stack | the crash — share this output for a fast fix |
 | `flutter build` fails on Gradle | Re-run step 1 (`flutter create .`) after a major Flutter upgrade, then build |
 | Settings changes don't apply | Kill and reopen the keyboard (settings are read on each `onStartInputView`) |

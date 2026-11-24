@@ -35,18 +35,35 @@ jobs:
       - run: flutter create . --platforms android
       - run: flutter pub get
       - name: Build split-per-ABI release APKs
-        run: flutter build apk --release --split-per-abi --target-platform android-arm,android-arm64,android-x64
+        run: |
+          flutter build apk --release --split-per-abi --target-platform android-arm,android-arm64,android-x64
+          mkdir -p "$RUNNER_TEMP/keyboard-split-apks"
+          cp build/app/outputs/flutter-apk/app-*-release.apk "$RUNNER_TEMP/keyboard-split-apks/"
+      - name: Build universal release APK
+        run: flutter build apk --release --target-platform android-arm,android-arm64,android-x64
       - name: Build release App Bundle
         run: flutter build appbundle --release
       - name: Rename APKs for release
         run: |
           cd build/app/outputs/flutter-apk
-          for f in app-*-release.apk; do
-            [ -f "$f" ] || continue
-            abi=$(echo "$f" | sed -E 's/app-(.*)-release\.apk/\1/')
-            mv "$f" "keyboard-${abi}-release.apk"
+          for abi in armeabi-v7a arm64-v8a x86_64; do
+            mv "$RUNNER_TEMP/keyboard-split-apks/app-${abi}-release.apk" "keyboard-${abi}-release.apk"
           done
+          mv app-release.apk keyboard-universal-release.apk
           ls -lh
+      - name: Verify APK signatures and universal architectures
+        run: |
+          cd build/app/outputs/flutter-apk
+          apksigner=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)
+          test -n "$apksigner"
+          for apk in keyboard-*-release.apk; do
+            "$apksigner" verify --verbose --print-certs "$apk"
+          done
+          unzip -Z -1 keyboard-universal-release.apk > "$RUNNER_TEMP/universal-apk-files.txt"
+          for abi in armeabi-v7a arm64-v8a x86_64; do
+            grep -q "^lib/$abi/" "$RUNNER_TEMP/universal-apk-files.txt"
+          done
+          sha256sum keyboard-*-release.apk > SHA256SUMS.txt
       # Publish APK/AAB as GitHub Release assets instead of Actions artifacts.
       # Release assets are not subject to the Actions artifact storage quota
       # that previously failed the upload step. Same-repo PRs publish a
@@ -74,4 +91,5 @@ jobs:
           prerelease: ${{ github.ref != 'refs/heads/main' }}
           files: |
             build/app/outputs/flutter-apk/keyboard-*-release.apk
+            build/app/outputs/flutter-apk/SHA256SUMS.txt
             build/app/outputs/bundle/release/app-release.aab
