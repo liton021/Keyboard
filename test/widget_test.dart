@@ -13,6 +13,19 @@ void main() {
 
   const channel = MethodChannel('oneliton/keyboard');
 
+  // The settings page is one long ListView with a scrollable card inside it,
+  // so `scrollUntilVisible` cannot pick a scrollable ("Too many elements") and
+  // buttons below the fold cannot be tapped. A viewport as tall as the page
+  // lays every card out at once, which is what these tests actually assert on.
+  setUp(() {
+    final view =
+        TestWidgetsFlutterBinding.instance.platformDispatcher.views.first;
+    view.physicalSize = const Size(420, 3200);
+    view.devicePixelRatio = 1.0;
+    addTearDown(view.resetPhysicalSize);
+    addTearDown(view.resetDevicePixelRatio);
+  });
+
   /// The native side of the channel: IME state plus one AI ping, which answers
   /// successfully for `a-model` and with a rate-limit error for everything else
   /// — enough to watch the chain being walked in order.
@@ -31,9 +44,11 @@ void main() {
     });
   }
 
+  /// Everything the AI card shows is already on screen at this viewport size;
+  /// one pump is enough to let the config load settle.
   Future<void> openAiCard(WidgetTester tester) async {
-    await tester.scrollUntilVisible(find.text('Add an AI'), 400);
     await tester.pump();
+    expect(find.text('Add an AI'), findsWidgets);
   }
 
   testWidgets('settings screen renders with status and preferences',
@@ -51,8 +66,6 @@ void main() {
     expect(find.text('Key sound'), findsOneWidget);
 
     await openAiCard(tester);
-    await tester.scrollUntilVisible(find.text('How it works'), 400);
-    await tester.pump();
     expect(find.text('How it works'), findsOneWidget);
   });
 
@@ -126,6 +139,7 @@ void main() {
     await tester.pumpAndSettle();
     await openAiCard(tester);
 
+    expect(find.text('Test all'), findsOneWidget);
     await tester.tap(find.text('Test all'));
     // Deliberately not pumpAndSettle(): the in-flight spinner animates forever.
     for (var i = 0; i < 8; i++) {
