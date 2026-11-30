@@ -13,6 +13,14 @@ JAVA="${JAVA:-java}"
 OUT="$(mktemp -d)"
 trap 'rm -rf "$OUT"' EXIT
 
+# When TEST_LOG is set, mirror everything (kotlinc diagnostics included) into
+# it so CI can upload the reason a compile failed as a build artifact.
+TEST_LOG="${TEST_LOG:-}"
+if [ -n "$TEST_LOG" ]; then
+  mkdir -p "$(dirname "$TEST_LOG")"
+  exec > >(tee -a "$TEST_LOG") 2>&1
+fi
+
 python3 "$ROOT/scripts/build_avro_rules.py" --check
 python3 "$ROOT/test/keyboard/verify_subtypes.py" "$ROOT/android/app/src/main/res/xml/method.xml"
 
@@ -27,6 +35,8 @@ python3 "$ROOT/test/keyboard/verify_subtypes.py" "$ROOT/android/app/src/main/res
   "$ROOT/android/app/src/main/kotlin/com/example/keyboard/ComposingSession.kt" \
   "$ROOT/android/app/src/main/kotlin/com/example/keyboard/KeyboardUiState.kt" \
   "$ROOT/android/app/src/main/kotlin/com/example/keyboard/AsyncStamp.kt" \
+  "$ROOT/android/app/src/main/kotlin/com/example/keyboard/AiBackend.kt" \
+  "$ROOT/android/app/src/main/kotlin/com/example/keyboard/AiFailover.kt" \
   "$ROOT/test/keyboard/KeyboardLayoutTest.kt" \
   "$ROOT/test/keyboard/KeyViewTest.kt" \
   "$ROOT/test/keyboard/TypingEngineTest.kt" \
