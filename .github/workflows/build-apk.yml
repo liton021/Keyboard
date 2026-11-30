@@ -49,16 +49,24 @@ jobs:
       - name: Keyboard layout regression tests
         env:
           TEST_LOG: ${{ runner.temp }}/keyboard-layout-tests.log
-        run: ./scripts/test_keyboard_layout.sh
-
-      - name: Upload the JVM test log
-        if: failure()
-        uses: actions/upload-artifact@v5
-        with:
-          name: keyboard-layout-tests-log
-          path: ${{ runner.temp }}/keyboard-layout-tests.log
-          if-no-files-found: ignore
-          retention-days: 14
+        run: |
+          set +e
+          ./scripts/test_keyboard_layout.sh
+          code=$?
+          set -e
+          if [ "$code" -ne 0 ]; then
+            # Artifact storage can be full on small accounts, and annotations
+            # survive anyway: surface the failing lines right on the run page.
+            echo "--- test log (exit $code) ---"
+            tail -n 80 "$TEST_LOG" || echo "(no log at $TEST_LOG)"
+            if [ -s "$TEST_LOG" ]; then
+              grep -iE "error:|exception|failed|Check failed" "$TEST_LOG" \
+                | tail -n 40 \
+                | sed 's/^[[:space:]]*//; s/%/%25/g; s/\r/%0D/g; s/\n/%0A/g' \
+                | while IFS= read -r line; do echo "::error::${line}"; done
+            fi
+            exit "$code"
+          fi
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: '3.47.1'
