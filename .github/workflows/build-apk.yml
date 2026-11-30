@@ -5,7 +5,27 @@ on:
     branches: [ main ]
   pull_request:
     branches: [ main ]
+  # Manual run: leave the fields empty for a throw-away build, or fill them in
+  # to publish a versioned release straight from this workflow.
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Release tag (blank = build-<run>). Example: 2026.11.30'
+        required: false
+        type: string
+      release_title:
+        description: 'Release title (blank = "OneLiton Keyboard <tag>")'
+        required: false
+        type: string
+      release_notes:
+        description: 'Release notes — what is new in this version'
+        required: false
+        type: string
+      make_latest:
+        description: 'Publish as the Latest release (not a pre-release)'
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -75,24 +95,49 @@ jobs:
         if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
         env:
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          WANT_TAG: ${{ github.event.inputs.release_tag }}
+          WANT_TITLE: ${{ github.event.inputs.release_title }}
+          WANT_LATEST: ${{ github.event.inputs.make_latest }}
         run: |
-          if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
-            echo "tag=pr-${PR_NUMBER}-build-${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
-            echo "name=PR #${PR_NUMBER} build ${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+          app_version=$(sed -n 's/^version:[[:space:]]*\([0-9.]*\).*/\1/p' pubspec.yaml)
+          if [ -n "${WANT_TAG}" ]; then
+            tag="${WANT_TAG}"
+            name="${WANT_TITLE:-OneLiton Keyboard ${WANT_TAG}}"
+            prerelease=false
+            latest="${WANT_LATEST:-false}"
+          elif [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+            tag="pr-${PR_NUMBER}-build-${GITHUB_RUN_NUMBER}"
+            name="PR #${PR_NUMBER} build ${GITHUB_RUN_NUMBER} (app ${app_version})"
+            prerelease=true
+            latest=false
           else
-            echo "tag=build-${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
-            echo "name=OneLiton Keyboard build ${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+            tag="build-${GITHUB_RUN_NUMBER}"
+            name="OneLiton Keyboard build ${GITHUB_RUN_NUMBER} (app ${app_version})"
+            if [ "$GITHUB_REF" = "refs/heads/main" ]; then
+              prerelease=false; latest=true
+            else
+              prerelease=true; latest=false
+            fi
           fi
+          {
+            echo "tag=${tag}"
+            echo "name=${name}"
+            echo "prerelease=${prerelease}"
+            echo "latest=${latest}"
+          } >> "$GITHUB_OUTPUT"
+          echo "Publishing ${tag} — ${name} (prerelease=${prerelease}, make_latest=${latest})"
       - name: Publish GitHub Release
         if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ steps.release.outputs.tag }}
           name: ${{ steps.release.outputs.name }}
+          body: ${{ github.event.inputs.release_notes }}
           # Manual/PR builds must tag the commit actually built, not default main.
           target_commitish: ${{ github.sha }}
           generate_release_notes: true
-          prerelease: ${{ github.ref != 'refs/heads/main' }}
+          prerelease: ${{ steps.release.outputs.prerelease }}
+          make_latest: ${{ steps.release.outputs.latest }}
           files: |
             build/app/outputs/flutter-apk/keyboard-*-release.apk
             build/app/outputs/flutter-apk/SHA256SUMS.txt
