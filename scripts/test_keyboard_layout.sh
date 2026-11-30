@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 #
-# Runs JVM regressions for layout, composing, offline typing, policy, and UI state.
+# Runs JVM regressions for layout, composing, offline typing, policy, UI state,
+# and the multi-AI failover brain.
 # KeyView uses lightweight Android view stand-ins from test/keyboard/android-stubs.
 # Requires `python3`, `kotlinc`, and `java` on PATH (or KOTLINC / JAVA overrides).
 #
@@ -43,3 +44,4 @@ python3 "$ROOT/test/keyboard/verify_subtypes.py" "$ROOT/android/app/src/main/res
 "$JAVA" -Dfile.encoding=UTF-8 -cp "$OUT/keyboard-layout-tests.jar" EditingSessionTestKt \
   "$ROOT/android/app/src/main/assets/avro/AvroPhonetic.tsv"
 "$JAVA" -Dfile.encoding=UTF-8 -cp "$OUT/keyboard-layout-tests.jar" KeyboardUiStateTestKt
+"$JAVA" -Dfile.encoding=UTF-8 -cp "$OUT/keyboard-layout-tests.jar" AiFailoverTestKt

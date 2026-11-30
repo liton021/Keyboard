@@ -34,6 +34,8 @@ jobs:
           cache: true
       - run: flutter create . --platforms android
       - run: flutter pub get
+      - name: Flutter unit + widget tests
+        run: flutter test
       - name: Build split-per-ABI release APKs
         run: |
           flutter build apk --release --split-per-abi --target-platform android-arm,android-arm64,android-x64

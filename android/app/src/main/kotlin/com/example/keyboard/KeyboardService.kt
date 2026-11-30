@@ -42,7 +42,6 @@ import com.example.keyboard.KeyboardLayout.letterLabel
 import com.example.keyboard.KeyboardLayout.nextShiftTap
 import com.example.keyboard.KeyboardLayout.secondRowInset
 import com.example.keyboard.KeyboardLayout.shiftLongPress
-import org.json.JSONArray
 import java.io.File
 import java.util.Locale
 import java.util.concurrent.Executors
@@ -94,7 +93,7 @@ class KeyboardService : InputMethodService() {
     private var composingStart = -1
     private var composingEnd = -1
 
-    // Voice dictation state (Gemini BYOK)
+    // Voice dictation state (BYOK, with an automatic failover chain)
     private var voiceState = VoiceState.IDLE
     private var recorder: MediaRecorder? = null
     private var recordingFile: File? = null
@@ -103,7 +102,12 @@ class KeyboardService : InputMethodService() {
     @Volatile private var voiceRequestId = 0L
     private var voiceStatusView: TextView? = null
     private var voiceError: String? = null
-    private var hasGeminiKey = false
+    /** Which AIs are configured, who is last-known-good, and their health. */
+    @Volatile private var aiSettings: AiSettings = AiSettings.EMPTY
+    /** How many of them could answer right now (cooldowns applied). */
+    @Volatile private var aiReadyCount = 0
+    private var voiceAttemptNote: String? = null
+    private var voiceAttemptFallback = false
 
     private var hapticsEnabled = true
     private var soundEnabled = false
@@ -201,8 +205,8 @@ class KeyboardService : InputMethodService() {
         symbolAlt = false
         page = if (editorPolicy.numeric) Page.SYMBOLS_1 else Page.LETTERS
         try {
-            // refresh key/model so the toolbar status is accurate
-            loadGeminiConfig()
+            // refresh the AI chain so the toolbar status is accurate
+            loadAiConfig()
             rebuild()
         } catch (t: Throwable) {
             Log.e(TAG, "rebuild failed", t)
@@ -372,14 +376,14 @@ class KeyboardService : InputMethodService() {
     private fun buildToolsRow(row: LinearLayout) {
         row.addView(makeKey(
             weight = 1.8f, rowHeightDp = TOOLBAR_ROW_DP, flat = true, iconDp = 20,
-            iconRes = R.drawable.ic_gear, onClick = { openGeminiSettings() }
-        ).apply { contentDescription = "Voice settings" })
+            iconRes = R.drawable.ic_gear, onClick = { openAiSettings() }
+        ).apply { contentDescription = "AI settings" })
         if (editorPolicy.voice) {
             val mic = makeKey(
                 weight = 1.8f, rowHeightDp = TOOLBAR_ROW_DP, flat = true,
                 iconRes = R.drawable.ic_mic, onClick = { onMicPressed() }
             ).apply { contentDescription = "Start voice input" }
-            mic.setOnLongClickListener { openGeminiSettings(); true }
+            mic.setOnLongClickListener { openAiSettings(); true }
             row.addView(mic)
         }
         addVoiceStatus(row)
@@ -718,7 +722,7 @@ class KeyboardService : InputMethodService() {
 
     // endregion
 
-    // region Voice dictation (Gemini BYOK)
+    // region Voice dictation (BYOK + automatic multi-AI failover)
 
     private fun onMicPressed() {
         when (voiceState) {
@@ -741,10 +745,11 @@ class KeyboardService : InputMethodService() {
             showVoiceStatus("Allow the microphone in the OneLiton app settings")
             return
         }
-        val (apiKey, modelId) = loadGeminiConfig()
-        if (apiKey.isBlank()) {
-            openGeminiSettings()
-            showVoiceStatus("No Gemini key — add it in the screen that just opened")
+        val settings = loadAiConfig()
+        val chain = AiFailover.plan(settings, System.currentTimeMillis(), needAudio = true)
+        if (chain.isEmpty()) {
+            openAiSettings()
+            showVoiceStatus("No AI key — add one in the screen that just opened")
             return
         }
         finishComposition()
@@ -780,9 +785,15 @@ class KeyboardService : InputMethodService() {
             voiceRequestId++
             voiceState = VoiceState.RECORDING
             voiceError = null
+            voiceAttemptNote = null
+            voiceAttemptFallback = false
             refreshToolbar()
             handler.post(voiceTimer)
-            Log.d(TAG, "voice: recording started (model $modelId)")
+            Log.d(
+                TAG,
+                "voice: recording started, chain = " +
+                    chain.joinToString(" → ") { it.displayName }
+            )
         } catch (t: Throwable) {
             try { newRecorder?.release() } catch (_: Throwable) { }
             recorder = null
@@ -817,37 +828,142 @@ class KeyboardService : InputMethodService() {
         }
 
         val stamp = AsyncStamp(editorSessionId, ++voiceRequestId)
-        val (apiKey, modelId) = loadGeminiConfig()
+        val settings = loadAiConfig()
+        val chain = AiFailover.plan(settings, System.currentTimeMillis(), needAudio = true)
+        if (chain.isEmpty()) {
+            file.delete()
+            voiceState = VoiceState.IDLE
+            refreshToolbar()
+            showVoiceStatus("No usable AI — add a key and a model (tap the gear)")
+            return
+        }
+        val context = applicationContext
         Thread {
-            var text: String? = null
-            var error: String? = null
-            try {
-                if (!stamp.isCurrent(editorSessionId, voiceRequestId, !destroyed, true)) return@Thread
-                val b64 = Base64.encodeToString(file.readBytes(), Base64.NO_WRAP)
-                // Skip sending if cancellation has been observed before this check.
-                if (!stamp.isCurrent(editorSessionId, voiceRequestId, !destroyed, true)) return@Thread
-                text = GeminiApi.generateText(apiKey, modelId, TRANSCRIBE_PROMPT, b64, mimeType)
-            } catch (t: Throwable) {
-                Log.e(TAG, "voice: transcription failed", t)
-                error = t.message ?: "Transcription failed"
-            } finally {
+            // Bail out before reading anything if this request is already stale.
+            if (!stamp.isCurrent(editorSessionId, voiceRequestId, !destroyed, true)) {
                 file.delete()
+                return@Thread
             }
-            handler.post {
-                // A cancelled request or an old editor must never receive text.
-                if (!stamp.isCurrent(editorSessionId, voiceRequestId, !destroyed, editorPolicy.voice)) return@post
-                voiceState = VoiceState.IDLE
-                if (text != null) {
-                    finishComposition()
-                    currentInputConnection?.commitText(text, 1)
-                    Log.d(TAG, "voice: committed ${text.length} chars")
-                    refreshToolbar()
-                } else {
-                    refreshToolbar()
-                    showVoiceStatus("Error: $error")
+            // Encode once; every AI in the chain reuses the same payload.
+            val audio = try {
+                Base64.encodeToString(file.readBytes(), Base64.NO_WRAP)
+            } catch (t: Throwable) {
+                Log.e(TAG, "voice: could not read the recording", t)
+                null
+            }
+            file.delete()
+            if (audio == null) {
+                postVoiceResult(stamp, settings, "Could not read the recording")
+                return@Thread
+            }
+            val audioB64: String = audio
+            // Skip sending if cancellation has been observed before this check.
+            if (!stamp.isCurrent(editorSessionId, voiceRequestId, !destroyed, true)) return@Thread
+            val result = AiFailover.run(
+                planned = chain,
+                isCancelled = {
+                    !stamp.isCurrent(editorSessionId, voiceRequestId, !destroyed, true)
+                },
+                onAttempt = { backend, index ->
+                    announceAttempt(backend.displayName, index + 1, chain.size)
+                }
+            ) { backend ->
+                val startedAt = System.currentTimeMillis()
+                try {
+                    val text = AiClient.complete(backend, TRANSCRIBE_PROMPT, audioB64, mimeType)
+                    AiOutcome.Success(text, System.currentTimeMillis() - startedAt)
+                } catch (t: Throwable) {
+                    if (!stamp.isCurrent(editorSessionId, voiceRequestId, !destroyed, true)) {
+                        Log.d(TAG, "voice: ${backend.displayName} aborted (cancelled)")
+                        AiOutcome.Failure(AiErrorKind.CANCELLED, "cancelled", 0L)
+                    } else {
+                        val kind = if (t is AiCallException) t.kind else AiErrorKind.UNKNOWN
+                        Log.e(TAG, "voice: ${backend.displayName} failed ($kind)", t)
+                        AiOutcome.Failure(
+                            kind,
+                            t.message ?: "${backend.displayName} did not answer",
+                            System.currentTimeMillis() - startedAt
+                        )
+                    }
                 }
             }
+            // Health is recorded even if the user walked off mid-chain, so the
+            // next message starts from the AI that actually works.
+            val updated = AiFailover.applyOutcome(settings, result, System.currentTimeMillis())
+            if (updated != settings) {
+                try {
+                    AiConfigStore.saveHealth(context, updated)
+                } catch (t: Throwable) {
+                    Log.e(TAG, "voice: could not save AI health", t)
+                }
+            }
+            aiSettings = updated
+            if (result.cancelled) {
+                handler.post {
+                    if (stamp.isCurrent(editorSessionId, voiceRequestId, !destroyed, true)) {
+                        voiceState = VoiceState.IDLE
+                        voiceAttemptNote = null
+                        refreshToolbar()
+                    }
+                }
+                return@Thread
+            }
+            when {
+                result.succeeded -> postVoiceResult(
+                    stamp,
+                    updated,
+                    AiFailover.fallbackNote(result) ?: "",
+                    commit = result.text
+                )
+                else -> postVoiceResult(
+                    stamp,
+                    updated,
+                    "Error: ${AiFailover.failureText(result)}"
+                )
+            }
         }.start()
+    }
+
+    /** Publishes the chain outcome on the main thread, editor-guarded. */
+    private fun postVoiceResult(
+        stamp: AsyncStamp,
+        settings: AiSettings,
+        message: String,
+        commit: String? = null
+    ) {
+        handler.post {
+            // A cancelled request or an old editor must never receive text.
+            if (!stamp.isCurrent(editorSessionId, voiceRequestId, !destroyed, editorPolicy.voice)) return@post
+            aiSettings = settings
+            aiReadyCount = AiFailover.ready(settings, System.currentTimeMillis(), true).size
+            voiceState = VoiceState.IDLE
+            voiceAttemptNote = null
+            voiceAttemptFallback = false
+            if (commit != null) {
+                finishComposition()
+                currentInputConnection?.commitText(commit, 1)
+                Log.d(TAG, "voice: committed ${commit.length} chars")
+                refreshToolbar()
+                if (message.isNotEmpty()) showVoiceStatus(message)
+            } else {
+                refreshToolbar()
+                showVoiceStatus(message)
+            }
+        }
+    }
+
+    /** "Transcribing… AI 2/3 · GPT-4o" — the moment a fallback takes over. */
+    private fun announceAttempt(label: String, index: Int, total: Int) {
+        handler.post {
+            if (voiceState != VoiceState.TRANSCRIBING) return@post
+            voiceAttemptFallback = index > 1
+            voiceAttemptNote = if (total > 1) {
+                "Transcribing… AI $index/$total · $label"
+            } else {
+                "Transcribing… $label"
+            }
+            updateVoiceStatus()
+        }
     }
 
     private fun cancelVoice() {
@@ -862,6 +978,8 @@ class KeyboardService : InputMethodService() {
         recorder = null
         recordingFile?.delete()
         recordingFile = null
+        voiceAttemptNote = null
+        voiceAttemptFallback = false
         if (voiceState != VoiceState.IDLE) {
             voiceState = VoiceState.IDLE
             refreshToolbar()
@@ -896,151 +1014,59 @@ class KeyboardService : InputMethodService() {
                 color = 0xFFE57373.toInt()
             }
             voiceState == VoiceState.TRANSCRIBING -> {
-                msg = "Transcribing…"
-                color = p.superColor
+                msg = voiceAttemptNote ?: "Transcribing…"
+                // Amber while a backup AI is answering instead of the first one.
+                color = if (voiceAttemptFallback) 0xFFFFB74D.toInt() else p.superColor
             }
             voiceError != null -> {
                 msg = voiceError!!
                 color = 0xFFE57373.toInt()
             }
-            !hasGeminiKey -> {
-                msg = "No key — tap the gear to add it"
+            aiReadyCount == 0 -> {
+                msg = "No key — tap the gear to add an AI"
                 color = 0xFFE57373.toInt()
             }
         }
-        if (editorPolicy.voice && voiceState == VoiceState.IDLE && hasGeminiKey && voiceError == null) {
-            msg = "Ready — key ✓"
+        if (editorPolicy.voice && voiceState == VoiceState.IDLE &&
+            aiReadyCount > 0 && voiceError == null
+        ) {
+            val switching = aiSettings.failoverEnabled && aiReadyCount > 1
+            msg = when {
+                switching -> "Ready — $aiReadyCount AIs ✓ (auto-switch)"
+                aiReadyCount > 1 -> "Ready — $aiReadyCount AIs ✓"
+                else -> "Ready — key ✓"
+            }
         }
         v.text = msg
         v.setTextColor(color)
     }
 
-    private fun fmtTime(totalSeconds: Long): String =
-        "${totalSeconds / 60}:${(totalSeconds % 60).toString().padStart(2, '0')}"
-
     /**
-     * (API key, model id) from the prefs the Flutter app writes.
-     *
-     * The shared_preferences plugin prefixes keys ("flutter.*"); if the known
-     * names miss (different plugin version, different process in-memory copy,
-     * …), fall back to scanning the file for anything that looks like a
-     * Gemini key / model list, and finally to reading the XML straight from
-     * disk.
+     * The AI chain — every provider, key and health record — from the mirrors
+     * the Flutter app and the keyboard's own settings screen write. Never
+     * throws: a broken config falls back to the built-in Gemini entry, so the
+     * mic and the gear always have something to show and to retry on.
      */
-    private fun loadGeminiConfig(): Pair<String, String> {
-        var apiKey = ""
-        var defaultModel: String? = null
-        var firstModel: String? = null
-        // 1) Plain file written by the keyboard's own settings screen — the
-        //    most direct source: no SharedPreferences caching, no key naming
-        //    schemes, just two lines on disk.
-        try {
-            val f = File(filesDir, GEMINI_KEYS_FILE)
-            if (f.exists()) {
-                val lines = f.readLines()
-                if (lines.isNotEmpty() && lines[0].isNotBlank()) apiKey = lines[0].trim()
-                if (lines.size > 1 && lines[1].isNotBlank()) defaultModel = lines[1].trim()
-                if (!apiKey.isBlank()) Log.d(TAG, "gemini config: from key file")
-            }
+    private fun loadAiConfig(): AiSettings {
+        val settings = try {
+            AiConfigStore.load(this)
         } catch (t: Throwable) {
-            Log.e(TAG, "gemini key file read failed", t)
-        }
-        // 2) Prefs (the Flutter app writes these; plugin prefixes keys).
-        try {
-            val prefs =
-                getSharedPreferences("${packageName}_preferences", Context.MODE_PRIVATE)
-            if (apiKey.isBlank()) {
-                apiKey = prefs.getString("flutter.$kPrefGeminiKey", null)
-                    ?: prefs.getString(kPrefGeminiKey, null)
-                    ?: ""
-                if (apiKey.isBlank()) {
-                    for ((name, value) in prefs.all) {
-                        if (value is String && value.length >= 20 &&
-                            (name.contains("gemini", ignoreCase = true) ||
-                                value.trimStart().startsWith("AIza"))
-                        ) {
-                            apiKey = value
-                            Log.w(TAG, "gemini key found under unexpected pref: $name")
-                            break
-                        }
-                    }
-                }
-                if (apiKey.isBlank()) {
-                    apiKey = prefsFromDisk("flutter.$kPrefGeminiKey")
-                        ?: prefsFromDisk(kPrefGeminiKey) ?: ""
-                    if (!apiKey.isBlank()) Log.w(TAG, "gemini key read from disk file")
-                }
-            }
-            if (defaultModel == null) {
-                var raw = prefs.getString("flutter.$kPrefModels", null)
-                    ?: prefs.getString(kPrefModels, null)
-                if (raw.isNullOrBlank()) {
-                    for ((name, value) in prefs.all) {
-                        if (name.contains("model", ignoreCase = true) &&
-                            value is String &&
-                            value.trimStart().startsWith("[") &&
-                            value.contains("\"id\"")
-                        ) {
-                            raw = value
-                            Log.w(TAG, "models found under unexpected pref: $name")
-                            break
-                        }
-                    }
-                }
-                if (raw.isNullOrBlank()) {
-                    raw = prefsFromDisk("flutter.$kPrefModels")
-                        ?: prefsFromDisk(kPrefModels)
-                }
-                if (!raw.isNullOrBlank()) {
-                    val arr = JSONArray(raw)
-                    for (i in 0 until arr.length()) {
-                        val obj = arr.optJSONObject(i) ?: continue
-                        val id = obj.optString("id").trim()
-                        if (id.isEmpty()) continue
-                        if (obj.optBoolean("default", false)) {
-                            defaultModel = id
-                            break
-                        }
-                        if (firstModel == null) firstModel = id
-                    }
-                }
-            }
-        } catch (t: Throwable) {
-            Log.e(TAG, "loadGeminiConfig failed", t)
-        }
-        val modelId = defaultModel ?: firstModel ?: GeminiApi.DEFAULT_MODEL_ID
-        hasGeminiKey = !apiKey.isBlank()
+            Log.e(TAG, "loadAiConfig failed", t)
+            AiSettings.EMPTY
+        }.normalized()
+        aiSettings = settings
+        aiReadyCount = AiFailover.ready(settings, System.currentTimeMillis(), true).size
         Log.d(
             TAG,
-            "gemini config: key=" +
-                (if (apiKey.isBlank()) "MISSING" else "ok (${apiKey.length} chars)") +
-                " model=$modelId"
+            "ai config: ${settings.backends.size} backend(s) ready=$aiReadyCount " +
+                "preferred=${settings.preferredId.ifBlank { "none" }} " +
+                "failover=${settings.failoverEnabled}/x${settings.maxAttempts}"
         )
-        return apiKey to modelId
+        return settings
     }
 
-    /**
-     * Last resort: read the prefs XML straight from disk. Immune to any
-     * in-memory staleness if the IME ever runs in a different process than
-     * the settings app.
-     */
-    private fun prefsFromDisk(key: String): String? {
-        return try {
-            val file = File(filesDir, "../shared_prefs/${packageName}_preferences.xml")
-            if (!file.exists()) return null
-            Regex("""<string name="${Regex.escape(key)}">([^<]*)</string>""")
-                .find(file.readText())
-                ?.groupValues?.get(1)
-                ?.let {
-                    it.replace("&lt;", "<")
-                        .replace("&gt;", ">")
-                        .replace("&quot;", "\"")
-                        .replace("&amp;", "&")
-                }
-        } catch (t: Throwable) {
-            null
-        }
-    }
+    private fun fmtTime(totalSeconds: Long): String =
+        "${totalSeconds / 60}:${(totalSeconds % 60).toString().padStart(2, '0')}"
 
     // endregion
 
@@ -1346,18 +1372,18 @@ class KeyboardService : InputMethodService() {
     }
 
     /**
-     * Opens the native Gemini key/model screen. It lives in the same package
-     * and process as this IME, so its saved key is guaranteed to be what
-     * [loadGeminiConfig] reads.
+     * Opens the native AI screen (keys, models, the failover chain). It lives
+     * in the same package and process as this IME, so what it saves is
+     * guaranteed to be what [loadAiConfig] reads.
      */
-    private fun openGeminiSettings() {
+    private fun openAiSettings() {
         try {
             startActivity(
-                Intent(this, GeminiSettingsActivity::class.java)
+                Intent(this, AiSettingsActivity::class.java)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             )
         } catch (t: Throwable) {
-            Log.e(TAG, "openGeminiSettings failed", t)
+            Log.e(TAG, "openAiSettings failed", t)
         }
     }
 
@@ -1416,12 +1442,10 @@ class KeyboardService : InputMethodService() {
         const val kPrefSound = "sound"
         const val kPrefTheme = "theme"
         const val kPrefLanguage = "ime_language"
-        const val kPrefGeminiKey = "gemini_api_key"
-        const val kPrefModels = "gemini_models"
 
-        /** Plain file (key\nmodel\n) written by [GeminiSettingsActivity]
-         *  and read first by [loadGeminiConfig]. */
-        const val GEMINI_KEYS_FILE = "gemini_keys.txt"
+        /* Voice AI config (the chain plus the failover knobs) lives in
+         * [AiConfigStore]; the legacy `gemini_api_key` / `gemini_models` prefs
+         * and `gemini_keys.txt` are its migration sources and mirrors. */
 
         const val VOICE_MAX_MS = 3 * 60 * 1000L
         const val TRANSCRIBE_PROMPT =
