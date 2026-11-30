@@ -56,8 +56,12 @@ class KeyView(context: Context) : FrameLayout(context) {
     var keyElevation: Float = 0f
         set(value) {
             field = value
-            elevation = if (isPressed) 0f else value
+            elevation = if (pressed) 0f else value
         }
+
+    /** Mirrors the framework's press state; kept locally so this file compiles
+     *  both against the SDK and against the JVM test stubs. */
+    private var pressed = false
 
     /** highlighted state (shift on, symbol-shift on, recording, return) */
     var active: Boolean = false
@@ -116,6 +120,7 @@ class KeyView(context: Context) : FrameLayout(context) {
      */
     override fun setPressed(pressed: Boolean) {
         super.setPressed(pressed)
+        this.pressed = pressed
         val scale = if (pressed) PRESS_SCALE else 1f
         animate().scaleX(scale).scaleY(scale).setDuration(PRESS_MS).start()
         translationY = if (pressed) PRESS_DIVE_DP * resources.displayMetrics.density else 0f

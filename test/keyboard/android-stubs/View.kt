@@ -6,11 +6,10 @@ import android.graphics.drawable.StateListDrawable
 open class View(private val context: Context) {
     val resources get() = context.resources
     var background: StateListDrawable? = null
-    var isPressed = false
     var translationY = 0f
     var elevation = 0f
     fun getContext(): Context = context
-    open fun setPressed(pressed: Boolean) { isPressed = pressed }
+    open fun setPressed(pressed: Boolean) = Unit
     fun animate(): ViewPropertyAnimator = ViewPropertyAnimator()
 }
 

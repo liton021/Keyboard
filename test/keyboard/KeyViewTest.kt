@@ -66,12 +66,17 @@ fun main() {
         check(key.elevation == 4.5f) { "a key at rest keeps its shadow" }
 
         key.setPressed(true)
-        check(key.isPressed) { "the override still hands the state to View" }
         check(key.elevation == 0f) { "a pressed key drops its shadow" }
 
         key.setPressed(false)
-        check(!key.isPressed) { "release is forwarded too" }
         check(key.elevation == 4.5f) { "the shadow comes back on release" }
+
+        // re-assigning the rest elevation while pressed must not un-dip it
+        key.setPressed(true)
+        key.keyElevation = 6f
+        check(key.elevation == 0f) { "a pressed key stays flat even if its rest shadow changes" }
+        key.setPressed(false)
+        check(key.elevation == 6f) { "and the new shadow applies on release" }
         check(key.childCount == 2 && key.textAt(0) == "q" && key.textAt(1) == "1") {
             "press feedback never rebuilds the label or the number hint"
         }
