@@ -59,6 +59,7 @@ jobs:
             # survive anyway: surface the failing lines right on the run page.
             echo "--- test log (exit $code) ---"
             tail -n 80 "$TEST_LOG" || echo "(no log at $TEST_LOG)"
+            cat "$TEST_LOG" >> "$RUNNER_TEMP/ci-diagnostics.log" 2>/dev/null || true
             if [ -s "$TEST_LOG" ]; then
               grep -iE "error:|exception|failed|Check failed" "$TEST_LOG" \
                 | tail -n 40 \
@@ -74,16 +75,23 @@ jobs:
       - run: flutter create . --platforms android
       - run: flutter pub get
       - name: Flutter unit + widget tests
-        run: flutter test
+        run: |
+          set -o pipefail
+          flutter test 2>&1 | tee -a "$RUNNER_TEMP/ci-diagnostics.log"
       - name: Build split-per-ABI release APKs
         run: |
-          flutter build apk --release --split-per-abi --target-platform android-arm,android-arm64,android-x64
+          set -o pipefail
+          flutter build apk --release --split-per-abi --target-platform android-arm,android-arm64,android-x64 2>&1 | tee -a "$RUNNER_TEMP/ci-diagnostics.log"
           mkdir -p "$RUNNER_TEMP/keyboard-split-apks"
           cp build/app/outputs/flutter-apk/app-*-release.apk "$RUNNER_TEMP/keyboard-split-apks/"
       - name: Build universal release APK
-        run: flutter build apk --release --target-platform android-arm,android-arm64,android-x64
+        run: |
+          set -o pipefail
+          flutter build apk --release --target-platform android-arm,android-arm64,android-x64 2>&1 | tee -a "$RUNNER_TEMP/ci-diagnostics.log"
       - name: Build release App Bundle
-        run: flutter build appbundle --release
+        run: |
+          set -o pipefail
+          flutter build appbundle --release 2>&1 | tee -a "$RUNNER_TEMP/ci-diagnostics.log"
       - name: Rename APKs for release
         run: |
           cd build/app/outputs/flutter-apk
@@ -109,6 +117,24 @@ jobs:
       # Release assets are not subject to the Actions artifact storage quota
       # that previously failed the upload step. Same-repo PRs publish a
       # prerelease; pushes to main publish a full release.
+      - name: Publish the failure log as a draft release
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          LOG="${{ runner.temp }}/ci-diagnostics.log"
+          {
+            echo "Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+            echo
+            echo '```'
+            tail -c 60000 "$LOG" 2>/dev/null || echo "(nothing captured — the failing step did not write to the log)"
+            echo '```'
+          } > /tmp/ci-body.md
+          TAG="ci-log-${{ github.run_id }}"
+          gh release delete "$TAG" --cleanup-tag -y >/dev/null 2>&1 || true
+          gh release create "$TAG" --draft --title "CI log ${{ github.run_id }}" \
+            --notes-file /tmp/ci-body.md --target "${{ github.sha }}" \
+            || echo "could not publish the log; see the run page"
       - name: Compute release tag
         id: release
         if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
