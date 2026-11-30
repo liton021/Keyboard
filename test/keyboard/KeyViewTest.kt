@@ -59,5 +59,23 @@ fun main() {
         check(key.textAt(0) == "W" && key.textAt(1) == "2")
     }
 
+    test("pressing a key dips it and lifts it without touching its content") {
+        val key = KeyView(Context())
+        key.setContent(label = "q", superScript = "1", labelColor = 1, superColor = 2)
+        key.keyElevation = 4.5f
+        check(key.elevation == 4.5f) { "a key at rest keeps its shadow" }
+
+        key.setPressed(true)
+        check(key.isPressed) { "the override still hands the state to View" }
+        check(key.elevation == 0f) { "a pressed key drops its shadow" }
+
+        key.setPressed(false)
+        check(!key.isPressed) { "release is forwarded too" }
+        check(key.elevation == 4.5f) { "the shadow comes back on release" }
+        check(key.childCount == 2 && key.textAt(0) == "q" && key.textAt(1) == "1") {
+            "press feedback never rebuilds the label or the number hint"
+        }
+    }
+
     println("\n$passed KeyView regression tests passed.")
 }

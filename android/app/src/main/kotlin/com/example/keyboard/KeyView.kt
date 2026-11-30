@@ -18,6 +18,12 @@ import android.widget.TextView
  */
 class KeyView(context: Context) : FrameLayout(context) {
 
+    private companion object {
+        const val PRESS_SCALE = 0.955f
+        const val PRESS_DIVE_DP = 1f
+        const val PRESS_MS = 90L
+    }
+
     /** normal color to pressed color (use 0-alpha normal for flat/toolbar keys) */
     var keyColors: Pair<Int, Int> = (Color.TRANSPARENT to Color.TRANSPARENT)
         set(value) {
@@ -41,6 +47,16 @@ class KeyView(context: Context) : FrameLayout(context) {
         set(value) {
             field = value
             applyBackground()
+        }
+
+    /**
+     * Shadow while at rest. A pressed key drops to zero elevation — the "key
+     * went down" cue that a borderless surface otherwise has nothing for.
+     */
+    var keyElevation: Float = 0f
+        set(value) {
+            field = value
+            elevation = if (isPressed) 0f else value
         }
 
     /** highlighted state (shift on, symbol-shift on, recording, return) */
@@ -81,9 +97,29 @@ class KeyView(context: Context) : FrameLayout(context) {
         pressedBg.setColor(keyColors.second)
 
         val strokeColor = if (active) activeBorderColor else borderColor
-        val strokeWidth = dp(1)
-        normalBg.setStroke(strokeWidth, strokeColor)
-        pressedBg.setStroke(strokeWidth, strokeColor)
+        // Aero: keys carry no outline — depth comes from the fill step plus the
+        // view's elevation shadow. A stroke is only drawn if a palette actually
+        // asks for one, so an outlined theme stays possible.
+        if (strokeColor != Color.TRANSPARENT) {
+            val strokeWidth = dp(1)
+            normalBg.setStroke(strokeWidth, strokeColor)
+            pressedBg.setStroke(strokeWidth, strokeColor)
+        } else {
+            normalBg.setStroke(0, Color.TRANSPARENT)
+            pressedBg.setStroke(0, Color.TRANSPARENT)
+        }
+    }
+
+    /**
+     * The press is not just a colour swap: the key dips 1dp and shrinks a hair,
+     * which is most of what makes a soft keyboard feel like it has keys at all.
+     */
+    override fun setPressed(pressed: Boolean) {
+        super.setPressed(pressed)
+        val scale = if (pressed) PRESS_SCALE else 1f
+        animate().scaleX(scale).scaleY(scale).setDuration(PRESS_MS).start()
+        translationY = if (pressed) PRESS_DIVE_DP * resources.displayMetrics.density else 0f
+        elevation = if (pressed) 0f else keyElevation
     }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
@@ -156,8 +192,8 @@ class KeyView(context: Context) : FrameLayout(context) {
                 LayoutParams.WRAP_CONTENT,
                 Gravity.TOP or Gravity.END
             )
-            lp.topMargin = dp(4)
-            lp.rightMargin = dp(5)
+            lp.topMargin = dp(6)
+            lp.rightMargin = dp(7)
             addView(sup, lp)
         }
     }

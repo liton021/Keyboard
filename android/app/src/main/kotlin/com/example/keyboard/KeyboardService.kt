@@ -168,7 +168,11 @@ class KeyboardService : InputMethodService() {
             container = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 setBackgroundColor(palette().background)
-                setPadding(dp(6), dp(6), dp(6), dp(6))
+                // 4dp + the 3dp key margins = the 7dp inset of the Aero mock;
+                // shadows are allowed to bleed into that band.
+                clipChildren = false
+                clipToPadding = false
+                setPadding(dp(4), dp(4), dp(4), dp(4))
             }
             rebuild()
             return container!!
@@ -308,6 +312,12 @@ class KeyboardService : InputMethodService() {
         shiftKeyView = null
         root.setBackgroundColor(palette().background)
         root.removeAllViews()
+        // 1px light line where the keyboard meets the app: the frosted-glass
+        // edge cue that makes the panel read as a raised surface, not a strip.
+        root.addView(View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1))
+            setBackgroundColor(palette().topEdge)
+        })
         root.addView(toolbarRow())
         when (page) {
             Page.LETTERS -> {
@@ -520,7 +530,10 @@ class KeyboardService : InputMethodService() {
             (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).showInputMethodPicker()
             true
         }
-        val space = makeKey(weight = 3f, label = effectiveLanguage.label, sp = 13f, rowHeightDp = BOTTOM_ROW_DP) {
+        val space = makeKey(
+            weight = 3f, label = effectiveLanguage.label, sp = 13f, pill = true,
+            rowHeightDp = BOTTOM_ROW_DP
+        ) {
             commitRaw(" ")
         }.apply { contentDescription = "Space, ${effectiveLanguage.label}" }
         val punctuation = if (effectiveLanguage == KeyboardLanguage.BANGLA) "।" else "."
@@ -549,7 +562,10 @@ class KeyboardService : InputMethodService() {
             symbolAlt = false
             rebuild()
         }
-        val space = makeKey(weight = 3f, label = effectiveLanguage.label, sp = 13f, rowHeightDp = BOTTOM_ROW_DP) {
+        val space = makeKey(
+            weight = 3f, label = effectiveLanguage.label, sp = 13f, pill = true,
+            rowHeightDp = BOTTOM_ROW_DP
+        ) {
             commitRaw(" ")
         }.apply { contentDescription = "Space, ${effectiveLanguage.label}" }
         val dot = makeKey(weight = 1f, wide = true, label = ".", sp = 22f, rowHeightDp = BOTTOM_ROW_DP) {
@@ -566,7 +582,7 @@ class KeyboardService : InputMethodService() {
     private fun letterKey(c: String, superDigit: String?): KeyView {
         // The visible label must follow shift just like the committed character.
         val label = letterLabel(c, isShifted)
-        val key = makeKey(weight = 1f, label = label, sp = 21f, superScript = superDigit) { commitChar(c) }
+        val key = makeKey(weight = 1f, label = label, sp = 22f, superScript = superDigit) { commitChar(c) }
         key.tag = c
         key.contentDescription = letterDescription(label, superDigit)
         letterKeyViews += key
@@ -655,10 +671,19 @@ class KeyboardService : InputMethodService() {
         superScript: String? = null,
         iconRes: Int = 0,
         iconDp: Int = 22,
+        pill: Boolean = false,
         onClick: (() -> Unit)? = null
     ): KeyView {
         val p = palette()
         val highlighted = active || accent
+        // Letters are the softest, function keys a touch rounder, and the
+        // spacebar is a full pill — that shape contrast is what lets the eye
+        // find the big keys without any outlines or labels.
+        val radius = when {
+            pill -> rowHeightDp / 2f
+            wide || flat -> KEY_CORNER_RADIUS_FN_DP
+            else -> KEY_CORNER_RADIUS_DP
+        }
         val key = KeyView(this).apply {
             keyColors = when {
                 highlighted -> p.accent to p.accentPressed
@@ -666,19 +691,29 @@ class KeyboardService : InputMethodService() {
                 wide -> p.wideKey to p.wideKeyPressed
                 else -> p.key to p.keyPressed
             }
+            // Borderless by design: only a palette that sets a border colour
+            // gets a stroke (see KeyView), so highlighted keys use the fill.
             borderColor = when {
-                highlighted -> p.accentPressed
-                flat -> 0x00000000
+                highlighted || flat -> 0x00000000
                 wide -> p.wideKeyBorder
                 else -> p.keyBorder
             }
             activeBorderColor = borderColor
             this.active = highlighted
-            cornerRadiusDp = KEY_CORNER_RADIUS_DP
-            layoutParams = LinearLayout.LayoutParams(0, dp(rowHeightDp), weight).apply {
-                // Equal horizontal/vertical gutters keep the grid rectangular.
+            cornerRadiusDp = radius
+            // No border means the depth has to come from somewhere: a small
+            // real shadow does it, and the toolbar's flat keys opt out.
+            keyElevation = if (flat) 0f else KEY_ELEVATION_DP * resources.displayMetrics.density
+            // The key stays 1dp inside the row on both sides so its shadow has
+            // room without stealing the next row's touch area.
+            val keyHeight = rowHeightDp - if (flat) 0 else KEY_SHADOW_GAP_DP
+            layoutParams = LinearLayout.LayoutParams(0, dp(keyHeight), weight).apply {
                 leftMargin = dp(KEY_MARGIN_DP)
                 rightMargin = dp(KEY_MARGIN_DP)
+                if (!flat) {
+                    topMargin = dp(KEY_SHADOW_GAP_DP / 2)
+                    bottomMargin = dp(KEY_SHADOW_GAP_DP / 2)
+                }
             }
         }
         key.setContent(
@@ -705,6 +740,10 @@ class KeyboardService : InputMethodService() {
     ): LinearLayout {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
+            // Keys are shorter than the row (shadow gap) and their elevation
+            // shadow spills a little: let it, or the shadow reads as a cut.
+            clipChildren = false
+            clipToPadding = false
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(heightDp)
             ).apply {
@@ -1268,7 +1307,7 @@ class KeyboardService : InputMethodService() {
             // Shift changes without rebuilding the key, so update its surface
             // as well as its icon; otherwise the active icon can lose contrast.
             key.keyColors = if (shifted) p.accent to p.accentPressed else p.wideKey to p.wideKeyPressed
-            key.borderColor = if (shifted) p.accentPressed else p.wideKeyBorder
+            key.borderColor = p.wideKeyBorder
             key.activeBorderColor = key.borderColor
             key.active = shifted
             key.updateTextColor(if (shifted) p.onAccent else p.keyText)
@@ -1453,12 +1492,18 @@ class KeyboardService : InputMethodService() {
                 "transcript text — no explanations, labels, timestamps or language names. " +
                 "Keep the original language of the speech."
 
-        const val KEY_ROW_DP = 54
-        const val BOTTOM_ROW_DP = 58
-        const val TOOLBAR_ROW_DP = 48
-        const val ROW_GAP_DP = 4
-        const val KEY_MARGIN_DP = 2
-        const val KEY_CORNER_RADIUS_DP = 6f
+        // Aero geometry: airy gutters, soft corners, taller rows. The shadow
+        // gap is the room each key needs inside its row so its elevation
+        // shadow is not clipped by the row bounds.
+        const val KEY_ROW_DP = 58
+        const val BOTTOM_ROW_DP = 60
+        const val TOOLBAR_ROW_DP = 44
+        const val ROW_GAP_DP = 6
+        const val KEY_MARGIN_DP = 3
+        const val KEY_CORNER_RADIUS_DP = 13f
+        const val KEY_CORNER_RADIUS_FN_DP = 15f
+        const val KEY_SHADOW_GAP_DP = 2
+        const val KEY_ELEVATION_DP = 1.6f
         const val BREATH_BAR_DP = 36
         const val BACKSPACE_START_MS = 400L
         const val BACKSPACE_REPEAT_MS = 55L

@@ -1330,7 +1330,7 @@ body {
     },
     {
       id: 'aero',
-      name: 'Aero — ফ্রস্টেড গ্লাস',
+      name: 'Aero — ফ্রস্টেড গ্লাস ✓ বাছাই',
       blurb: 'হালকা blur, translucent প্যানেল, বড় কর্নার, key-pop প্রিভিউ। iOS-এর ফিল, Android IME-এর আকার।',
       swatch: ['#f3f5fa', 'rgba(255,255,255,.9)', '#dfe5ef', '#0a84ff'],
       tags: ['radius 13dp', 'no border', 'gap 6dp', 'pop preview'],
@@ -1340,7 +1340,11 @@ body {
         'প্রতিটা ট্যাপে কী বড় হয়ে pop দেখায় → "দবানো" হয়েছে প্রমাণ হয়',
         'গ্যাপ ৬dp + ৫৮px row → আঙুল ঠিক জায়গায় বসে',
       ],
-      fix: ['backdrop blur' + ' — Android-এ সস্তা পড়তে পারে'],
+      fix: [
+        'SHIPPED in 2026.11.30+3 (tag 2026.11.30-aero): 13/15dp radius, pill ' +
+        'space, no stroke, 6dp gutters, 1.6dp key elevation, press dip + scale',
+        'blur বাদ: IME পেছনের অ্যাপ স্যাম্পল করতে পারে না — তাই solid panel + টোন step + 1px top rim',
+      ],
       tokens: { radius: '13dp', gap: '6dp', keyH: '58dp', border: 'none', elev: 'sheen+shadow', press: 'scale .955 + pop' },
       android: [
         'RenderEffect.createBlurEffect(radius 24) — API 31+, না পেলে solid fallback',

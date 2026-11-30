@@ -333,16 +333,31 @@ that would change to get there — `KeyView.kt` (`cornerRadiusDp`, the 1px
 `setStroke`), `KeyboardService.kt` (`KEY_MARGIN_DP`, `ROW_GAP_DP`,
 `KEY_ROW_DP`) and `Palette.kt` (border + tonal layers instead of outlines).
 
-The mechanical feel the current build has comes from three tokens: 6 dp corner
-radius, a 1 px stroke on *every* key, and 2 dp margins (≈4 dp gutters). Four of
-the five options remove the stroke and trade it for a tonal or shadow layer,
-raise the radius to 10–14 dp and the gutters to 5–6 dp; the fifth (Ink) removes
-the key background entirely.
+The mechanical feel the old build had came from three tokens: 6 dp corner
+radius, a 1 px stroke on *every* key, and 2 dp margins (≈4 dp gutters).
+
+**Aero is the shipped look** (since `2026.11.30+3`, tag `2026.11.30-aero`):
+
+| lab token | in the IME |
+| --- | --- |
+| radius 13 dp, fn keys 15 dp, spacebar pill | `KEY_CORNER_RADIUS_DP`, `KEY_CORNER_RADIUS_FN_DP`, `makeKey(pill = true)` |
+| no key outline | `Palette.keyBorder` / `wideKeyBorder` are `TRANSPARENT`; `KeyView` only strokes when a palette asks for one |
+| 6 dp gutters, 58 dp rows, 44 dp toolbar | `ROW_GAP_DP`, `KEY_MARGIN_DP`, `KEY_ROW_DP`, `BOTTOM_ROW_DP`, `TOOLBAR_ROW_DP` |
+| depth from shadow, not border | `KEY_ELEVATION_DP` (1.6 dp) + a 1 dp shadow gap inside each row, `clipChildren = false` |
+| press = dip + shrink + shadow off | `KeyView.setPressed` (scale .955, 1 dp dive, elevation → 0) |
+| frosted panel with a glass rim | `Palette.topEdge` 1 px line; panel one step darker than the keys |
+
+One deliberate deviation: no `RenderEffect` blur on the panel. An IME window
+cannot sample the app behind it (that needs a screen capture, restricted since
+Android 12), so the frost is faked the way Gboard's light theme does it — a
+solid panel, a step of tone between panel and keys, and a light top edge.
 
 ## Roadmap
 
-- [ ] Pick a keyboard visual design from `design/keyboard-redesign.html` and
-  port its tokens
+- [x] Pick a keyboard visual design from `design/keyboard-redesign.html` and
+  port its tokens (Aero, `2026.11.30+3`)
+- [ ] Tonal / Ink / Pillow / Carbon still live in the lab as `themeMode`
+  presets if anyone wants to switch the look at runtime
 - [x] Offline, single-row English/Bengali word completions
 - [x] Bengali phonetic typing and language switching
 - [x] Multi-AI chain for dictation with automatic failover and health memory

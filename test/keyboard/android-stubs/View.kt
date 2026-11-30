@@ -6,7 +6,20 @@ import android.graphics.drawable.StateListDrawable
 open class View(private val context: Context) {
     val resources get() = context.resources
     var background: StateListDrawable? = null
+    var isPressed = false
+    var translationY = 0f
+    var elevation = 0f
     fun getContext(): Context = context
+    open fun setPressed(pressed: Boolean) { isPressed = pressed }
+    fun animate(): ViewPropertyAnimator = ViewPropertyAnimator()
+}
+
+/** Stand-in for the chained animator: records nothing, just has to compile. */
+class ViewPropertyAnimator {
+    fun scaleX(value: Float) = this
+    fun scaleY(value: Float) = this
+    fun setDuration(ms: Long) = this
+    fun start() = Unit
 }
 
 object Gravity {
