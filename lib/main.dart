@@ -743,13 +743,18 @@ class _AiCard extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 14),
-            Row(
+            // Wrap, not Row: the health line is long ("1 of 2 AIs ✓ ·
+            // auto-switch · 1 cooling") and a Row would overflow it off the
+            // right edge of a narrow phone. Here it drops to its own line.
+            Wrap(
+              spacing: 10,
+              runSpacing: 2,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                Expanded(
-                  child: Text('The chain — tried in this order',
-                      style: textTheme.titleSmall),
-                ),
+                Text('The chain — tried in this order',
+                    style: textTheme.titleSmall),
                 Text(statusLine,
+                    textAlign: TextAlign.end,
                     style: textTheme.labelSmall?.copyWith(
                       color: ready.isEmpty
                           ? colorScheme.error
@@ -815,29 +820,27 @@ class _AiCard extends StatelessWidget {
               value: config.failoverEnabled,
               onChanged: onSetFailover,
             ),
-            Row(
+            Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                Expanded(
-                  child: Text('Try at most', style: textTheme.bodyMedium),
-                ),
+                Text('Try at most', style: textTheme.bodyMedium),
                 for (var n = 1; n <= AiConfig.kAiMaxAttemptsLimit; n++)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 2),
-                    child: ChoiceChip(
-                      label: Text('$n'),
-                      selected: config.maxAttempts == n,
-                      onSelected: (_) => onSetMaxAttempts(n),
-                    ),
+                  ChoiceChip(
+                    label: Text('$n'),
+                    selected: config.maxAttempts == n,
+                    onSelected: (_) => onSetMaxAttempts(n),
                   ),
               ],
             ),
             const SizedBox(height: 6),
-            Row(
+            Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                Expanded(
-                  child:
-                      Text('Skip a failing AI for', style: textTheme.bodyMedium),
-                ),
+                Text('Skip a failing AI for', style: textTheme.bodyMedium),
                 DropdownButton<int>(
                   value: _cooldownValue(config.cooldownMs),
                   underline: const SizedBox.shrink(),

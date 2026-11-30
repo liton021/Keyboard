@@ -206,9 +206,13 @@ internal object AiClient {
         }
         val (text, stopReason) = when (kind) {
             AiKind.GEMINI -> {
+                // Bound to a local first: `a?.b().c()` would short-circuit the
+                // whole chain and hand back a String?, and joinText() already
+                // accepts a nullable receiver.
                 val candidate = root.optJSONArray("candidates")?.optJSONObject(0)
+                val parts = candidate?.optJSONObject("content")?.optJSONArray("parts")
                 Pair(
-                    candidate?.optJSONObject("content")?.optJSONArray("parts").joinText(),
+                    parts.joinText(),
                     candidate?.optString("finishReason", "").orEmpty()
                 )
             }
