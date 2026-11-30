@@ -319,8 +319,30 @@ reads as "Rate limit hit", `401/403` as "API key rejected", `404` as
   The dictionary lists' underlying provenance still needs independent review
   before distribution.
 
+## Design lab (what the keyboard should look like)
+
+[`design/keyboard-redesign.html`](design/keyboard-redesign.html) is a single
+self-contained file — open it on a phone or in a desktop window and five
+redesigns (plus the current build for comparison) render inside a phone frame
+with the real key map, symbol pages, shift state machine and the
+`q¹…p⁰` long-press numbers. Every one of them is interactive: tap, hold and
+type with a hardware keyboard, switch light/dark, and switch the phone width to
+360 dp to check the tightest device. Each option lists its shape tokens
+(radius / gap / key height / elevation / press feedback) and the exact files
+that would change to get there — `KeyView.kt` (`cornerRadiusDp`, the 1px
+`setStroke`), `KeyboardService.kt` (`KEY_MARGIN_DP`, `ROW_GAP_DP`,
+`KEY_ROW_DP`) and `Palette.kt` (border + tonal layers instead of outlines).
+
+The mechanical feel the current build has comes from three tokens: 6 dp corner
+radius, a 1 px stroke on *every* key, and 2 dp margins (≈4 dp gutters). Four of
+the five options remove the stroke and trade it for a tonal or shadow layer,
+raise the radius to 10–14 dp and the gutters to 5–6 dp; the fifth (Ink) removes
+the key background entirely.
+
 ## Roadmap
 
+- [ ] Pick a keyboard visual design from `design/keyboard-redesign.html` and
+  port its tokens
 - [x] Offline, single-row English/Bengali word completions
 - [x] Bengali phonetic typing and language switching
 - [x] Multi-AI chain for dictation with automatic failover and health memory
