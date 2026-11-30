@@ -42,6 +42,7 @@ python3 "$ROOT/test/keyboard/verify_subtypes.py" "$ROOT/android/app/src/main/res
   "$ROOT/test/keyboard/TypingEngineTest.kt" \
   "$ROOT/test/keyboard/EditingSessionTest.kt" \
   "$ROOT/test/keyboard/KeyboardUiStateTest.kt" \
+  "$ROOT/test/keyboard/AiFailoverTest.kt" \
   -include-runtime -d "$OUT/keyboard-layout-tests.jar"
 
 "$JAVA" -Dfile.encoding=UTF-8 -cp "$OUT/keyboard-layout-tests.jar" KeyboardLayoutTestKt
