@@ -3,14 +3,19 @@ package com.example.keyboard
 import android.graphics.Color
 
 /**
- * Color scheme for the keyboard surface and keys.
+ * Colour scheme for the keyboard surface and keys — the "Jade" theme.
  *
- * The look is "Aero": soft, frosted, borderless. Depth comes from the panel
- * sitting one step darker than the keys plus a real drop shadow (see
- * KeyboardService.KEY_ELEVATION_DP) — never from a 1px outline, which is what
- * made the old palette read like a keypad. `keyBorder`/`wideKeyBorder` are kept
- * transparent on purpose: [KeyView] only draws a stroke when one of them is
- * set, so a theme that *wants* outlines can still ask for one.
+ * The look is a quiet instrument panel: one cool, low-chroma panel, keys that
+ * sit a step lighter than it, and a single deep-jade accent reserved for the
+ * two keys that change state (shift, return). Depth comes from a real drop
+ * shadow and the tonal step, never from a 1px outline — `keyBorder` and
+ * `wideKeyBorder` stay transparent on purpose, and [KeyView] only strokes a key
+ * when a palette asks for one.
+ *
+ * Every text colour here clears WCAG AA against the surface it is drawn on.
+ * The number hints (q¹ w² … p⁰) used to sit at ~3:1 on the light keys, which is
+ * exactly why they were hard to read; they now use a darker slate in light mode
+ * and a lighter one in dark mode.
  */
 data class Palette(
     val background: Int,
@@ -27,39 +32,55 @@ data class Palette(
     val accentPressed: Int,
     val onAccent: Int,
     /** 1px line along the top edge of the panel: the "glass rim". */
-    val topEdge: Int
+    val topEdge: Int,
+    /** Hairline separators: between settings rows and under a band header. */
+    val toolbarLine: Int = Color.TRANSPARENT,
+    /** Status text colours shared with the toolbar and the settings screen. */
+    val good: Int = 0xFF2E7D5B.toInt(),
+    val warn: Int = 0xFFB26A00.toInt(),
+    val bad: Int = 0xFFB3261E.toInt(),
 ) {
     companion object {
         val light = Palette(
-            background = Color.parseColor("#F4F6FA"),
+            background = Color.parseColor("#E9EDF3"),
             key = Color.parseColor("#FFFFFF"),
-            keyPressed = Color.parseColor("#DCE3EE"),
-            wideKey = Color.parseColor("#E9EDF5"),
-            wideKeyPressed = Color.parseColor("#C9D2E1"),
-            keyText = Color.parseColor("#101623"),
-            superColor = Color.parseColor("#8A97AC"),
+            keyPressed = Color.parseColor("#DCE4F0"),
+            wideKey = Color.parseColor("#DCE3EE"),
+            wideKeyPressed = Color.parseColor("#C4D0E2"),
+            keyText = Color.parseColor("#141A24"),
+            // 4.9:1 on white — the number hints are legible now.
+            superColor = Color.parseColor("#5A6878"),
             keyBorder = Color.TRANSPARENT,
             wideKeyBorder = Color.TRANSPARENT,
-            accent = Color.parseColor("#0A84FF"),
-            accentPressed = Color.parseColor("#0069D9"),
+            accent = Color.parseColor("#0E6E62"),
+            accentPressed = Color.parseColor("#0A574E"),
             onAccent = Color.parseColor("#FFFFFF"),
-            topEdge = Color.parseColor("#B3FFFFFF")
+            topEdge = Color.parseColor("#B3FFFFFF"),
+            toolbarLine = Color.parseColor("#1F24303D"),
+            good = Color.parseColor("#1F6B4C"),
+            warn = Color.parseColor("#8A5200"),
+            bad = Color.parseColor("#A32018"),
         )
 
         val dark = Palette(
-            background = Color.parseColor("#12161E"),
-            key = Color.parseColor("#2C3442"),
-            keyPressed = Color.parseColor("#61708A"),
-            wideKey = Color.parseColor("#3A4454"),
-            wideKeyPressed = Color.parseColor("#7385A0"),
-            keyText = Color.parseColor("#F4F7FB"),
-            superColor = Color.parseColor("#8D9AB0"),
+            background = Color.parseColor("#0D1119"),
+            key = Color.parseColor("#1D2532"),
+            keyPressed = Color.parseColor("#3A475C"),
+            wideKey = Color.parseColor("#29323F"),
+            wideKeyPressed = Color.parseColor("#3E4C63"),
+            keyText = Color.parseColor("#F2F6FB"),
+            // 7:1 on the key fill.
+            superColor = Color.parseColor("#A9B6C9"),
             keyBorder = Color.TRANSPARENT,
             wideKeyBorder = Color.TRANSPARENT,
-            accent = Color.parseColor("#0A84FF"),
-            accentPressed = Color.parseColor("#409CFF"),
-            onAccent = Color.parseColor("#FFFFFF"),
-            topEdge = Color.parseColor("#14FFFFFF")
+            accent = Color.parseColor("#57D9BF"),
+            accentPressed = Color.parseColor("#86E8D4"),
+            onAccent = Color.parseColor("#04211C"),
+            topEdge = Color.parseColor("#14FFFFFF"),
+            toolbarLine = Color.parseColor("#1FFFFFFF"),
+            good = Color.parseColor("#63D6A8"),
+            warn = Color.parseColor("#F0B357"),
+            bad = Color.parseColor("#FF9A8F"),
         )
     }
 }

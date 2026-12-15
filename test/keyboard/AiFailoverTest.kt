@@ -7,9 +7,9 @@ import com.example.keyboard.AiSettings
 import com.example.keyboard.AiAttempt
 
 /**
- * Regression tests for the multi-AI failover brain: ordering, the "remember
- * the switch" promotion, cooldowns and what the user is told. Pure logic only,
- * so it runs on the JVM with no Android and no network.
+ * Regression tests for the multi-AI failover brain: ordering, per-AI retries,
+ * the "remember the switch" promotion, cooldowns and what the user is told.
+ * Pure logic only, so it runs on the JVM with no Android and no network.
  */
 fun main() {
     var passed = 0
@@ -39,12 +39,18 @@ fun main() {
         parkedUntil = parkedUntil
     )
 
-    fun config(vararg models: String, failover: Boolean = true, attempts: Int = 3) = AiSettings(
+    fun config(
+        vararg models: String,
+        failover: Boolean = true,
+        attempts: Int = 3,
+        perBackend: Int = AiSettings.DEFAULT_ATTEMPTS_PER_BACKEND
+    ) = AiSettings(
         backends = models.map { backend(it) },
         preferredId = "",
         failoverEnabled = failover,
         maxAttempts = attempts,
-        cooldownMs = 120_000L
+        cooldownMs = 120_000L,
+        attemptsPerBackend = perBackend
     ).normalized()
 
     val now = 1_000_000L
@@ -67,9 +73,9 @@ fun main() {
     }
 
     test("one failing AI does not fail the message: the next one answers") {
-        val cfg = config("a-model", "b-model")
+        val cfg = config("a-model", "b-model", perBackend = 1)
         val plan = AiFailover.plan(cfg, now, needAudio = true)
-        val result = AiFailover.run(plan) { b ->
+        val result = AiFailover.run(plan, attemptsPerBackend = 1) { b ->
             if (b.model == "a-model") AiOutcome.Failure(AiErrorKind.RATE_LIMIT, "HTTP 429 slow down", 12L)
             else AiOutcome.Success("hello from b", 34L)
         }
@@ -79,6 +85,119 @@ fun main() {
         check(result.usedFallback)
         check(AiFailover.fallbackNote(result) == "Switched to b-model ✓ (a-model failed)")
     }
+
+    // region the two-tries-per-AI rule the user asked for
+
+    test("an AI is tried twice before the chain moves on") {
+        val cfg = config("a-model", "b-model")
+        val calls = mutableListOf<String>()
+        val result = AiFailover.run(
+            AiFailover.plan(cfg, now, true),
+            attemptsPerBackend = cfg.attemptsPerBackend
+        ) { b ->
+            calls.add(b.model)
+            if (b.model == "a-model") AiOutcome.Failure(AiErrorKind.NETWORK, "blip", 5L)
+            else AiOutcome.Success("ok from b", 8L)
+        }
+        check(calls == listOf("a-model", "a-model", "b-model"))
+        check(result.succeeded && result.text == "ok from b")
+        check(result.attempts.size == 3)
+        check(result.failures.size == 2) // both tries of a-model are recorded
+    }
+
+    test("a blip that clears on the retry keeps the message on the first AI") {
+        val cfg = config("a-model", "b-model")
+        var tries = 0
+        val result = AiFailover.run(
+            AiFailover.plan(cfg, now, true),
+            attemptsPerBackend = cfg.attemptsPerBackend
+        ) { b ->
+            tries++
+            if (b.model == "a-model" && tries == 1) {
+                AiOutcome.Failure(AiErrorKind.TIMEOUT, "slow", 30L)
+            } else {
+                AiOutcome.Success("first AI recovered", 40L)
+            }
+        }
+        check(result.succeeded)
+        check(result.backend?.model == "a-model")
+        check(result.text == "first AI recovered")
+        check(tries == 2)
+        check(!result.usedFallback)
+        check(AiFailover.fallbackNote(result) == null)
+    }
+
+    test("the last AI failing twice discards the message instead of sending it") {
+        val cfg = config("a-model", "b-model")
+        val calls = mutableListOf<String>()
+        val result = AiFailover.run(
+            AiFailover.plan(cfg, now, true),
+            attemptsPerBackend = cfg.attemptsPerBackend
+        ) { b ->
+            calls.add(b.model)
+            AiOutcome.Failure(AiErrorKind.SERVER, "503 down", 9L)
+        }
+        // two AIs × two tries = four requests, then nothing is sent
+        check(calls == listOf("a-model", "a-model", "b-model", "b-model"))
+        check(!result.succeeded)
+        check(result.text.isEmpty())
+        check(result.attempts.size == 4)
+        val text = AiFailover.failureText(result)
+        check(text.startsWith("All 2 AIs failed — a-model (2 tries): 503 down"))
+        check(text.contains("b-model (2 tries): 503 down"))
+    }
+
+    test("tries per AI is clamped and one try is still allowed") {
+        check(AiSettings.DEFAULT_ATTEMPTS_PER_BACKEND == 2)
+        val cfg = config("a-model", perBackend = 9)
+        check(cfg.attemptsPerBackend == AiSettings.MAX_ATTEMPTS_PER_BACKEND_LIMIT)
+        check(config("a-model", perBackend = 0).attemptsPerBackend == 1)
+
+        var calls = 0
+        val result = AiFailover.run(
+            AiFailover.plan(config("a-model"), now, true),
+            attemptsPerBackend = 0 // clamped inside run(), never a zero-try loop
+        ) {
+            calls++
+            AiOutcome.Failure(AiErrorKind.NETWORK, "down", 1L)
+        }
+        check(calls == 1)
+        check(!result.succeeded)
+    }
+
+    test("two failures of one AI are ONE strike against its health") {
+        val cfg = config("a-model", "b-model")
+        val result = AiFailover.run(
+            AiFailover.plan(cfg, now, true),
+            attemptsPerBackend = 2
+        ) { b ->
+            if (b.model == "a-model") AiOutcome.Failure(AiErrorKind.NETWORK, "no route", 5L)
+            else AiOutcome.Success("ok", 7L)
+        }
+        val after = AiFailover.applyOutcome(cfg, result, now)
+        val struck = after.backend("gemini-a-model")!!
+        check(struck.failures == 1) // not 2: the retry is not a second strike
+        check(struck.parkedUntil == now + 120_000L)
+        check(after.backend("gemini-b-model")!!.failures == 0)
+    }
+
+    test("the attempt callback reports backend and try numbers") {
+        val cfg = config("a-model", "b-model")
+        val seen = mutableListOf<String>()
+        AiFailover.run(
+            AiFailover.plan(cfg, now, true),
+            attemptsPerBackend = 2,
+            onAttempt = { backend, backendIndex, attemptIndex ->
+                seen.add("${backend.model}#$backendIndex/$attemptIndex")
+            }
+        ) { b ->
+            if (b.model == "a-model") AiOutcome.Failure(AiErrorKind.NETWORK, "down", 1L)
+            else AiOutcome.Success("ok", 1L)
+        }
+        check(seen == listOf("a-model#1/1", "a-model#1/2", "b-model#2/1"))
+    }
+
+    // endregion
 
     test("the failing AI is parked, so the next message goes straight to a working one") {
         val cfg = config("a-model", "b-model")
@@ -134,11 +253,11 @@ fun main() {
     test("a cancelled request stops the chain and blames nobody") {
         val cfg = config("a-model", "b-model")
         var calls = 0
-        val result = AiFailover.run(AiFailover.plan(cfg, now, true), call = {
+        val result = AiFailover.run(AiFailover.plan(cfg, now, true), attemptsPerBackend = 2, call = {
             calls++
             AiOutcome.Failure(AiErrorKind.CANCELLED, "cancelled", 1L)
         })
-        check(calls == 1)
+        check(calls == 1) // a cancellation is never retried
         check(!result.succeeded && result.cancelled)
         check(result.failures.size == 1)
         val after = AiFailover.applyOutcome(cfg, result, now)
@@ -151,6 +270,7 @@ fun main() {
         var calls = 0
         AiFailover.run(
             AiFailover.plan(cfg, now, true),
+            attemptsPerBackend = 2,
             isCancelled = { cancelled },
             call = { calls++; cancelled = true; AiOutcome.Failure(AiErrorKind.NETWORK, "down", 1L) }
         )
@@ -170,9 +290,13 @@ fun main() {
         val outOfRange = cfg.copy(maxAttempts = 99).normalized()
         check(outOfRange.maxAttempts == AiSettings.MAX_ATTEMPTS_LIMIT)
         var calls = 0
-        val result = AiFailover.run(AiFailover.plan(outOfRange, now, true), call = {
-            calls++; AiOutcome.Failure(AiErrorKind.NETWORK, "down", 1L)
-        })
+        val result = AiFailover.run(
+            AiFailover.plan(outOfRange, now, true),
+            attemptsPerBackend = 1
+        ) {
+            calls++
+            AiOutcome.Failure(AiErrorKind.NETWORK, "down", 1L)
+        }
         check(calls == 4) // clamped to 5, but only four AIs exist
         check(!result.succeeded)
     }
@@ -212,7 +336,10 @@ fun main() {
 
     test("every failure is reported, one label per line, and truncated") {
         val cfg = config("a-model", "b-model")
-        val result = AiFailover.run(AiFailover.plan(cfg, now, true)) {
+        val result = AiFailover.run(
+            AiFailover.plan(cfg, now, true),
+            attemptsPerBackend = 1
+        ) {
             AiOutcome.Failure(AiErrorKind.AUTH, "HTTP 403 Permission denied on API project " + "x".repeat(300), 3L)
         }
         val text = AiFailover.failureText(result)

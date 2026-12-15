@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -5,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'ai_config.dart';
+import 'design.dart';
 
 /// Method channel bridging the Flutter settings UI and the native
 /// [MainActivity] / IME side.
@@ -12,9 +14,9 @@ const MethodChannel _channel = MethodChannel('oneliton/keyboard');
 
 const String appTitle = 'OneLiton Keyboard';
 
-/// Preference keys. The IME (KeyboardService + AiConfigStore) reads the same
-/// keys from the default SharedPreferences file (`<package>_preferences`), so
-/// changes made here apply the next time the keyboard opens.
+/// Preference keys. The IME reads the same keys from Flutter's
+/// `FlutterSharedPreferences` file (see KeyboardService.loadPrefs), so changes
+/// made here apply the next time the keyboard opens.
 const String kPrefHaptics = 'haptics';
 const String kPrefSound = 'sound';
 const String kPrefTheme = 'theme';
@@ -39,21 +41,11 @@ class KeyboardSettingsApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final seed = const Color(0xFF4F63FF);
     return MaterialApp(
       title: appTitle,
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: seed),
-        useMaterial3: true,
-      ),
-      darkTheme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: seed,
-          brightness: Brightness.dark,
-        ),
-        useMaterial3: true,
-      ),
+      theme: AppTheme.light,
+      darkTheme: AppTheme.dark,
       home: const SettingsScreen(),
     );
   }
@@ -80,17 +72,25 @@ class _SettingsScreenState extends State<SettingsScreen>
   bool _testingAll = false;
   final Set<String> _busy = <String>{};
   final TextEditingController _defaultKeyController = TextEditingController();
+  final FocusNode _defaultKeyFocus = FocusNode();
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    // The default key is applied once the field is left (or the app goes to
+    // the background), not on every keystroke: a half-typed key must never be
+    // copied onto the AIs or written to the keyboard's config.
+    _defaultKeyFocus.addListener(() {
+      if (!_defaultKeyFocus.hasFocus) _commitDefaultKey();
+    });
     _load();
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _defaultKeyFocus.dispose();
     _defaultKeyController.dispose();
     super.dispose();
   }
@@ -104,6 +104,8 @@ class _SettingsScreenState extends State<SettingsScreen>
       _refreshImeStatus();
       _refreshMicStatus();
       _reloadAi();
+    } else if (state == AppLifecycleState.paused) {
+      _commitDefaultKey();
     }
   }
 
@@ -113,8 +115,9 @@ class _SettingsScreenState extends State<SettingsScreen>
     // screen wrote while this app was in the background.
     await prefs.reload();
     final defaultKey = prefs.getString(kPrefGeminiKey) ?? '';
-    final config =
-        AiConfig.decode(prefs.getString(kPrefAiConfig)) ?? _migrateLegacy(prefs, defaultKey);
+    final config = AiConfig.decode(prefs.getString(kPrefAiConfig)) ??
+        _migrateLegacy(prefs, defaultKey);
+    if (!mounted) return;
     setState(() {
       _haptics = prefs.getBool(kPrefHaptics) ?? true;
       _sound = prefs.getBool(kPrefSound) ?? false;
@@ -175,8 +178,7 @@ class _SettingsScreenState extends State<SettingsScreen>
 
   Future<void> _refreshImeStatus() async {
     try {
-      final enabled = await _channel.invokeMethod<bool>('isImeEnabled') ??
-          false;
+      final enabled = await _channel.invokeMethod<bool>('isImeEnabled') ?? false;
       if (!mounted) return;
       setState(() => _imeEnabled = enabled);
     } on PlatformException {
@@ -238,6 +240,7 @@ class _SettingsScreenState extends State<SettingsScreen>
   }
 
   void _snackbar(String message) {
+    if (!mounted) return;
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text(message)));
@@ -263,22 +266,44 @@ class _SettingsScreenState extends State<SettingsScreen>
 
   // ---- Voice input: the AI chain (BYOK + failover) -----------------------
 
+  /// Writes the config where the IME is guaranteed to find it.
+  ///
+  /// Two writes happen, and both matter:
+  ///  1. `SharedPreferences` — the app's own copy, read back on resume.
+  ///  2. the native `AiConfigStore` via `saveAiConfig` — this is the one the
+  ///     keyboard reads. It writes `ai_config.json` and the mirrored prefs in
+  ///     the file the IME actually opens, so "I added a key but the keyboard
+  ///     says no key" cannot happen again.
+  ///
+  /// The channel call is best-effort: if the native side is missing (a widget
+  /// test, an old APK), the prefs write still happened and the app stays usable.
   Future<void> _saveAi() async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(kPrefAiConfig, _ai.encode());
+    final encoded = _ai.encode();
+    await prefs.setString(kPrefAiConfig, encoded);
+    try {
+      await _channel.invokeMethod<bool>('saveAiConfig', {'json': encoded});
+    } on PlatformException {
+      // Native screen unavailable; the prefs copy is still written.
+    } on MissingPluginException {
+      // Running without the Android host (tests).
+    }
   }
 
-  Future<void> _saveDefaultKey(String value) async {
+  /// Applies what is in the default-key field once the user is done editing.
+  Future<void> _commitDefaultKey() async {
+    if (!mounted) return;
+    final value = _defaultKeyController.text.trim();
+    if (value == _defaultKey) return;
     final previous = _defaultKey;
-    final next = value.trim();
     setState(() {
-      _defaultKey = next;
+      _defaultKey = value;
       // Blank keys — and AIs still holding the old default — follow this field.
       _ai.applyDefaultKey(previous, value);
     });
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(kPrefGeminiKey, next);
-    await prefs.setString(kPrefAiConfig, _ai.encode());
+    await prefs.setString(kPrefGeminiKey, value);
+    await _saveAi();
   }
 
   void _addAi(AiBackend backend) {
@@ -350,6 +375,11 @@ class _SettingsScreenState extends State<SettingsScreen>
 
   void _setMaxAttempts(int value) {
     setState(() => _ai.maxAttempts = value);
+    _saveAi();
+  }
+
+  void _setAttemptsPerBackend(int value) {
+    setState(() => _ai.attemptsPerBackend = value);
     _saveAi();
   }
 
@@ -428,6 +458,7 @@ class _SettingsScreenState extends State<SettingsScreen>
     setState(() => _testingAll = true);
     final lines = <String>[];
     for (final b in chain) {
+      if (!mounted) return;
       setState(() => _busy.add(b.id));
       final out = await _ping(b);
       lines.add('${b.displayName}: $out');
@@ -436,13 +467,14 @@ class _SettingsScreenState extends State<SettingsScreen>
     }
     if (!mounted) return;
     setState(() => _testingAll = false);
-    _snackbar(lines.join('   ·   '));
+    _snackbar(lines.join('\n'));
   }
 
   Future<void> _editAi(int index) async {
     final next = await showModalBottomSheet<AiBackend>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       builder: (_) => _AiEditorSheet(
         initial: _ai.backends[index],
         takenIds: _ai.backends.map((b) => b.id).toList(),
@@ -455,6 +487,7 @@ class _SettingsScreenState extends State<SettingsScreen>
     final next = await showModalBottomSheet<AiBackend>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       builder: (_) => _AiEditorSheet(
         defaultKey: _defaultKey,
         takenIds: _ai.backends.map((b) => b.id).toList(),
@@ -467,81 +500,42 @@ class _SettingsScreenState extends State<SettingsScreen>
 
   @override
   Widget build(BuildContext context) {
-    final textTheme = Theme.of(context).textTheme;
-    final colorScheme = Theme.of(context).colorScheme;
     final now = _now;
-    final chain = _ai.planNow(now);
-    final preview = chain.map((b) => b.displayName).join(' → ');
+    final theme = Theme.of(context);
 
     return Scaffold(
       body: SafeArea(
+        bottom: false,
         child: ListView(
-          padding: const EdgeInsets.all(20),
+          padding: const EdgeInsets.fromLTRB(
+            AppTokens.pagePadding,
+            AppTokens.pagePadding,
+            AppTokens.pagePadding,
+            40,
+          ),
           children: [
-            const _Header(),
-            const SizedBox(height: 20),
-            _StatusCard(
+            const _Masthead(),
+            const SizedBox(height: 22),
+            _KeyboardStatusCard(
               enabled: _imeEnabled,
               onOpenSettings: _openImeSettings,
               onShowPicker: _showImePicker,
             ),
-            const SizedBox(height: 16),
-            Card(
-              child: Padding(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('Preferences', style: textTheme.titleMedium),
-                    const SizedBox(height: 4),
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text('Haptic feedback'),
-                      subtitle: const Text('Vibrate on key press'),
-                      value: _haptics,
-                      onChanged: _saveHaptics,
-                    ),
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text('Key sound'),
-                      subtitle: const Text('Play a click sound per key'),
-                      value: _sound,
-                      onChanged: _saveSound,
-                    ),
-                    const SizedBox(height: 8),
-                    Text('Theme', style: textTheme.titleSmall),
-                    const SizedBox(height: 4),
-                    Row(
-                      children: const [
-                        ('system', 'System'),
-                        ('light', 'Light'),
-                        ('dark', 'Dark'),
-                      ].map((option) {
-                        return Expanded(
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 4),
-                            child: ChoiceChip(
-                              label: Text(option.$2),
-                              selected: _theme == option.$1,
-                              onSelected: (_) => _saveTheme(option.$1),
-                            ),
-                          ),
-                        );
-                      }).toList(),
-                    ),
-                    const SizedBox(height: 8),
-                  ],
-                ),
+            const SizedBox(height: 28),
+            _SectionLabel(
+              title: 'Voice input',
+              trailing: Text(
+                _ai.statusLine(now),
+                style: theme.textTheme.labelSmall,
               ),
             ),
-            const SizedBox(height: 16),
-            _AiCard(
+            const SizedBox(height: 10),
+            _AiSection(
               config: _ai,
               now: now,
               defaultKey: _defaultKey,
               defaultKeyController: _defaultKeyController,
-              onDefaultKeyChanged: _saveDefaultKey,
+              defaultKeyFocus: _defaultKeyFocus,
               busy: _busy,
               testingAll: _testingAll,
               micGranted: _micGranted,
@@ -556,21 +550,29 @@ class _SettingsScreenState extends State<SettingsScreen>
               onToggleEnabled: _toggleEnabled,
               onSetFailover: _setFailover,
               onSetMaxAttempts: _setMaxAttempts,
+              onSetAttemptsPerBackend: _setAttemptsPerBackend,
               onSetCooldown: _setCooldown,
               onClearHealth: _clearHealth,
               onOpenNative: _openNativeAiScreen,
-              chainPreview: preview,
-              statusLine: _ai.statusLine(now),
             ),
-            const SizedBox(height: 16),
-            const _HowToCard(),
-            const SizedBox(height: 12),
+            const SizedBox(height: 28),
+            const _SectionLabel(title: 'Keyboard'),
+            const SizedBox(height: 10),
+            _PreferencesCard(
+              haptics: _haptics,
+              sound: _sound,
+              theme: _theme,
+              onHaptics: _saveHaptics,
+              onSound: _saveSound,
+              onTheme: _saveTheme,
+            ),
+            const SizedBox(height: 28),
+            const _HowItWorks(),
+            const SizedBox(height: 24),
             Text(
-              'Preferences apply the next time the keyboard opens.',
+              'Changes apply the next time the keyboard opens.',
               textAlign: TextAlign.center,
-              style: textTheme.bodySmall?.copyWith(
-                color: colorScheme.onSurface.withOpacity(0.65),
-              ),
+              style: theme.textTheme.bodySmall,
             ),
           ],
         ),
@@ -580,16 +582,196 @@ class _SettingsScreenState extends State<SettingsScreen>
 }
 
 // ---------------------------------------------------------------------------
-// Voice input: AI chain + failover card
+// Masthead
 // ---------------------------------------------------------------------------
 
-class _AiCard extends StatelessWidget {
-  const _AiCard({
+class _Masthead extends StatelessWidget {
+  const _Masthead();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        Container(
+          width: 44,
+          height: 44,
+          decoration: BoxDecoration(
+            color: scheme.primary,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Icon(
+            Icons.keyboard_alt_outlined,
+            size: 24,
+            color: scheme.onPrimary,
+          ),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(appTitle, style: theme.textTheme.titleLarge),
+              const SizedBox(height: 1),
+              Text(
+                'System keyboard for Android',
+                style: theme.textTheme.bodySmall,
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Section label
+// ---------------------------------------------------------------------------
+
+class _SectionLabel extends StatelessWidget {
+  const _SectionLabel({required this.title, this.trailing});
+
+  final String title;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(left: 2, right: 2),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              title,
+              style: theme.textTheme.titleSmall?.copyWith(
+                fontSize: 15,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          if (trailing != null) trailing!,
+        ],
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Keyboard status
+// ---------------------------------------------------------------------------
+
+class _KeyboardStatusCard extends StatelessWidget {
+  const _KeyboardStatusCard({
+    required this.enabled,
+    required this.onOpenSettings,
+    required this.onShowPicker,
+  });
+
+  final bool enabled;
+  final VoidCallback onOpenSettings;
+  final VoidCallback onShowPicker;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final brightness = theme.brightness;
+    final state = enabled ? AppState.good : AppState.warn;
+    final accent = AppTokens.state(brightness, state);
+    final accentBg = AppTokens.stateSoft(brightness, state);
+
+    return Container(
+      decoration: BoxDecoration(
+        color: scheme.surface,
+        borderRadius: BorderRadius.circular(AppTokens.radiusCard),
+        border: Border.all(color: scheme.outlineVariant),
+      ),
+      padding: const EdgeInsets.all(18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              _StatusDot(color: accent, background: accentBg),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  enabled ? 'Keyboard is on' : 'Keyboard is off',
+                  style: theme.textTheme.titleMedium,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            enabled
+                ? 'Open any text field and pick $appTitle from the switcher.'
+                : 'Turn it on in Android settings, then pick it from the '
+                    'keyboard switcher.',
+            style: theme.textTheme.bodySmall,
+          ),
+          const SizedBox(height: 16),
+          Row(
+            children: [
+              Expanded(
+                child: FilledButton(
+                  onPressed: onOpenSettings,
+                  child: Text(enabled ? 'Keyboard settings' : 'Turn on'),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: OutlinedButton(
+                  onPressed: onShowPicker,
+                  child: const Text('Switch keyboard'),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _StatusDot extends StatelessWidget {
+  const _StatusDot({required this.color, required this.background});
+
+  final Color color;
+  final Color background;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 26,
+      height: 26,
+      decoration: BoxDecoration(color: background, shape: BoxShape.circle),
+      alignment: Alignment.center,
+      child: Container(
+        width: 9,
+        height: 9,
+        decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// AI chain section
+// ---------------------------------------------------------------------------
+
+class _AiSection extends StatelessWidget {
+  const _AiSection({
     required this.config,
     required this.now,
     required this.defaultKey,
     required this.defaultKeyController,
-    required this.onDefaultKeyChanged,
+    required this.defaultKeyFocus,
     required this.busy,
     required this.testingAll,
     required this.micGranted,
@@ -604,18 +786,17 @@ class _AiCard extends StatelessWidget {
     required this.onToggleEnabled,
     required this.onSetFailover,
     required this.onSetMaxAttempts,
+    required this.onSetAttemptsPerBackend,
     required this.onSetCooldown,
     required this.onClearHealth,
     required this.onOpenNative,
-    required this.chainPreview,
-    required this.statusLine,
   });
 
   final AiConfig config;
   final int now;
   final String defaultKey;
   final TextEditingController defaultKeyController;
-  final ValueChanged<String> onDefaultKeyChanged;
+  final FocusNode defaultKeyFocus;
   final Set<String> busy;
   final bool testingAll;
   final bool micGranted;
@@ -630,256 +811,226 @@ class _AiCard extends StatelessWidget {
   final ValueChanged<int> onToggleEnabled;
   final ValueChanged<bool> onSetFailover;
   final ValueChanged<int> onSetMaxAttempts;
+  final ValueChanged<int> onSetAttemptsPerBackend;
   final ValueChanged<int> onSetCooldown;
   final VoidCallback onClearHealth;
   final VoidCallback onOpenNative;
-  final String chainPreview;
-  final String statusLine;
 
   @override
   Widget build(BuildContext context) {
-    final textTheme = Theme.of(context).textTheme;
-    final colorScheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     final backends = config.backends;
     final ready = config.readyNow(now);
 
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(Icons.mic_rounded, size: 20, color: colorScheme.primary),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text('Voice input — AI models',
-                      style: textTheme.titleMedium),
-                ),
-                PopupMenuButton<String>(
-                  tooltip: 'More',
-                  onSelected: (value) {
-                    if (value == 'native') onOpenNative();
-                    if (value == 'reset') onClearHealth();
-                    if (value == 'test-all') onTestAll();
-                  },
-                  itemBuilder: (_) => const [
-                    PopupMenuItem(
-                      value: 'test-all',
-                      child: Text('Test every AI'),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // --- chain list -----------------------------------------------------
+        Container(
+          decoration: BoxDecoration(
+            color: scheme.surface,
+            borderRadius: BorderRadius.circular(AppTokens.radiusCard),
+            border: Border.all(color: scheme.outlineVariant),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(18, 16, 8, 4),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        backends.isEmpty
+                            ? 'No AI yet'
+                            : 'Tried in this order',
+                        style: theme.textTheme.titleSmall,
+                      ),
                     ),
-                    PopupMenuItem(
-                      value: 'reset',
-                      child: Text('Reset health (un-park all)'),
-                    ),
-                    PopupMenuItem(
-                      value: 'native',
-                      child: Text('Open the keyboard\'s own AI screen'),
+                    IconButton(
+                      tooltip: 'More options',
+                      onPressed: () async {
+                        final value = await showMenu<String>(
+                          context: context,
+                          position: const RelativeRect.fromLTRB(0, 0, 0, 0),
+                          items: const [
+                            PopupMenuItem(
+                              value: 'test-all',
+                              child: Text('Test every AI'),
+                            ),
+                            PopupMenuItem(
+                              value: 'reset',
+                              child: Text('Reset health'),
+                            ),
+                            PopupMenuItem(
+                              value: 'native',
+                              child: Text('Open keyboard AI screen'),
+                            ),
+                          ],
+                        );
+                        if (value == 'test-all') onTestAll();
+                        if (value == 'reset') onClearHealth();
+                        if (value == 'native') onOpenNative();
+                      },
+                      icon: const Icon(Icons.more_horiz, size: 20),
+                      visualDensity: VisualDensity.compact,
                     ),
                   ],
                 ),
-              ],
-            ),
-            const SizedBox(height: 6),
-            Text(
-              'Tap the mic on the keyboard to dictate (up to 3:00), then tap '
-              'send. Your own API key transcribes it (BYOK) and the text is '
-              'typed into the field.\n\n'
-              'Add more than one AI and the keyboard switches on its own: if a '
-              'model errors out, the next one answers the same message — and '
-              'the AI that worked is asked first from then on, so you do not '
-              'pay for the broken one again every time.\n\n'
-              'Audio and keys leave this device only for the request you sent. '
-              'A cancelled recording is never uploaded late.',
-              style: textTheme.bodySmall?.copyWith(
-                color: colorScheme.onSurface.withOpacity(0.75),
               ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: defaultKeyController,
-              onChanged: onDefaultKeyChanged,
-              obscureText: true,
-              decoration: InputDecoration(
-                labelText: 'Default API key',
-                helperText: defaultKey.isEmpty
-                    ? 'Used by any AI whose own key is blank. '
-                        'Get a free Gemini key at aistudio.google.com/apikey'
-                    : 'Applied to AIs with a blank key — and to AIs still '
-                        'using the previous default.',
-                border: const OutlineInputBorder(),
-                isDense: true,
-              ),
-            ),
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                Expanded(
-                  child: FilledButton.icon(
-                    onPressed: onRequestMic,
-                    icon: Icon(
-                      micGranted ? Icons.mic_rounded : Icons.mic_off_outlined,
-                      size: 18,
+              if (backends.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 0, 18, 12),
+                  child: Text(
+                    'Add at least one AI below.',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                )
+              else
+                for (var i = 0; i < backends.length; i++) ...[
+                  if (i > 0)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 18),
+                      child: Divider(color: scheme.outlineVariant, height: 1),
                     ),
-                    label: Text(
-                        micGranted ? 'Microphone granted' : 'Grant microphone'),
+                  _AiRow(
+                    key: ValueKey('${backends[i].id}_$i'),
+                    rank: i + 1,
+                    backend: backends[i],
+                    isPreferred: backends[i].id == config.preferredId,
+                    isReady: backends[i].isConfigured &&
+                        !backends[i].isParked(now) &&
+                        backends[i].acceptsAudio,
+                    busy: busy.contains(backends[i].id),
+                    parkRemainingMs: backends[i].parkRemainingMs(now),
+                    canMoveUp: i > 0,
+                    canMoveDown: i < backends.length - 1,
+                    onTest: () => onTestOne(backends[i]),
+                    onEdit: () => onEdit(i),
+                    onRemove: () => onRemove(i),
+                    onMoveUp: () => onMove(i, -1),
+                    onMoveDown: () => onMove(i, 1),
+                    onMakeFirst: () => onSetPreferred(i),
+                    onToggleEnabled: () => onToggleEnabled(i),
                   ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: testingAll ? null : onTestAll,
-                    icon: SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: testingAll
-                          ? const CircularProgressIndicator(strokeWidth: 2)
-                          : const Icon(Icons.network_check_outlined, size: 16),
+                ],
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 8, 14, 14),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: onAdd,
+                        icon: const Icon(Icons.add, size: 18),
+                        label: const Text('Add an AI'),
+                      ),
                     ),
-                    label: Text(testingAll ? 'Testing…' : 'Test all'),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 14),
-            // Wrap, not Row: the health line is long ("1 of 2 AIs ✓ ·
-            // auto-switch · 1 cooling") and a Row would overflow it off the
-            // right edge of a narrow phone. Here it drops to its own line.
-            Wrap(
-              spacing: 10,
-              runSpacing: 2,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                Text('The chain — tried in this order',
-                    style: textTheme.titleSmall),
-                Text(statusLine,
-                    textAlign: TextAlign.end,
-                    style: textTheme.labelSmall?.copyWith(
-                      color: ready.isEmpty
-                          ? colorScheme.error
-                          : (ready.length > 1
-                              ? Colors.green.shade600
-                              : colorScheme.onSurface.withOpacity(0.6)),
-                    )),
-              ],
-            ),
-            const SizedBox(height: 2),
-            Text(
-              backends.isEmpty
-                  ? 'Add at least one AI below.'
-                  : (chainPreview.isEmpty
-                      ? 'Nothing is ready right now — add a key, or reset '
-                          'health to retry a cooling AI.'
-                      : 'Next message: $chainPreview'),
-              style: textTheme.bodySmall?.copyWith(
-                color: colorScheme.onSurface.withOpacity(0.6),
-              ),
-            ),
-            const SizedBox(height: 6),
-            for (var i = 0; i < backends.length; i++)
-              _AiTile(
-                key: ValueKey('${backends[i].id}_$i'),
-                rank: i + 1,
-                backend: backends[i],
-                isPreferred: backends[i].id == config.preferredId,
-                isReady: backends[i].isConfigured &&
-                    !backends[i].isParked(now) &&
-                    backends[i].acceptsAudio,
-                busy: busy.contains(backends[i].id),
-                parkRemainingMs: backends[i].parkRemainingMs(now),
-                canMoveUp: i > 0,
-                canMoveDown: i < backends.length - 1,
-                onTest: () => onTestOne(backends[i]),
-                onEdit: () => onEdit(i),
-                onRemove: () => onRemove(i),
-                onMoveUp: () => onMove(i, -1),
-                onMoveDown: () => onMove(i, 1),
-                onMakeFirst: () => onSetPreferred(i),
-                onToggleEnabled: () => onToggleEnabled(i),
-              ),
-            const SizedBox(height: 8),
-            SizedBox(
-              width: double.infinity,
-              child: OutlinedButton.icon(
-                onPressed: onAdd,
-                icon: const Icon(Icons.add, size: 18),
-                label: const Text('Add an AI'),
-              ),
-            ),
-            const SizedBox(height: 14),
-            Text('If one fails', style: textTheme.titleSmall),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Switch to the next AI automatically'),
-              subtitle: Text(
-                config.failoverEnabled
-                    ? 'On one error the same recording is sent to the next AI.'
-                    : 'Off: one AI answers, and you see its error.',
-              ),
-              value: config.failoverEnabled,
-              onChanged: onSetFailover,
-            ),
-            Wrap(
-              spacing: 8,
-              runSpacing: 4,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                Text('Try at most', style: textTheme.bodyMedium),
-                for (var n = 1; n <= AiConfig.kAiMaxAttemptsLimit; n++)
-                  ChoiceChip(
-                    label: Text('$n'),
-                    selected: config.maxAttempts == n,
-                    onSelected: (_) => onSetMaxAttempts(n),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 6),
-            Wrap(
-              spacing: 8,
-              runSpacing: 4,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                Text('Skip a failing AI for', style: textTheme.bodyMedium),
-                DropdownButton<int>(
-                  value: _cooldownValue(config.cooldownMs),
-                  underline: const SizedBox.shrink(),
-                  items: const [
-                    DropdownMenuItem(value: 30000, child: Text('30 sec')),
-                    DropdownMenuItem(value: 120000, child: Text('2 min')),
-                    DropdownMenuItem(value: 600000, child: Text('10 min')),
-                    DropdownMenuItem(value: 1800000, child: Text('30 min')),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: testingAll ? null : onTestAll,
+                        icon: testingAll
+                            ? const SizedBox(
+                                width: 16,
+                                height: 16,
+                                child:
+                                    CircularProgressIndicator(strokeWidth: 2),
+                              )
+                            : const Icon(Icons.bolt_outlined, size: 18),
+                        label: Text(testingAll ? 'Testing…' : 'Test all'),
+                      ),
+                    ),
                   ],
-                  onChanged: (v) {
-                    if (v != null) onSetCooldown(v);
-                  },
                 ),
-              ],
-            ),
-            Text(
-              'The first failing AI waits this long before it is tried again; '
-              'each further failure doubles the wait (up to an hour). An AI '
-              'that answers becomes the first one to ask.',
-              style: textTheme.bodySmall?.copyWith(
-                color: colorScheme.onSurface.withOpacity(0.6),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
-      ),
-    );
-  }
+        const SizedBox(height: 12),
 
-  static int _cooldownValue(int stored) {
-    for (final v in const [30000, 120000, 600000, 1800000]) {
-      if (v >= stored) return v;
-    }
-    return 1800000;
+        // --- next message preview -------------------------------------------
+        _NextMessageCard(
+          preview: ready.isEmpty
+              ? null
+              : ready.take(config.maxAttempts).map((b) => b.displayName).toList(),
+          attemptsPerBackend: config.attemptsPerBackend,
+          failover: config.failoverEnabled,
+        ),
+        const SizedBox(height: 12),
+
+        // --- default key ----------------------------------------------------
+        Container(
+          decoration: BoxDecoration(
+            color: scheme.surface,
+            borderRadius: BorderRadius.circular(AppTokens.radiusCard),
+            border: Border.all(color: scheme.outlineVariant),
+          ),
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Default API key', style: theme.textTheme.titleSmall),
+              const SizedBox(height: 4),
+              Text(
+                defaultKey.isEmpty
+                    ? 'Used by any AI whose own key is blank. Get a free '
+                        'Gemini key at aistudio.google.com/apikey'
+                    : 'Applied to AIs with a blank key, and to AIs still '
+                        'holding the previous default.',
+                style: theme.textTheme.bodySmall,
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: defaultKeyController,
+                focusNode: defaultKeyFocus,
+                obscureText: true,
+                autocorrect: false,
+                enableSuggestions: false,
+                textInputAction: TextInputAction.done,
+                onSubmitted: (_) => defaultKeyFocus.unfocus(),
+                decoration: const InputDecoration(
+                  hintText: 'AIza… or sk-…',
+                  prefixIcon: Icon(Icons.key_outlined, size: 20),
+                ),
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: onRequestMic,
+                      icon: Icon(
+                        micGranted ? Icons.mic : Icons.mic_off_outlined,
+                        size: 18,
+                      ),
+                      label:
+                          Text(micGranted ? 'Mic ready' : 'Allow microphone'),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+
+        // --- failover rules -------------------------------------------------
+        _FailoverCard(
+          config: config,
+          onSetFailover: onSetFailover,
+          onSetMaxAttempts: onSetMaxAttempts,
+          onSetAttemptsPerBackend: onSetAttemptsPerBackend,
+          onSetCooldown: onSetCooldown,
+        ),
+      ],
+    );
   }
 }
 
-class _AiTile extends StatelessWidget {
-  const _AiTile({
+/// One AI in the chain: rank, name, model, health, and its own menu.
+class _AiRow extends StatelessWidget {
+  const _AiRow({
     super.key,
     required this.rank,
     required this.backend,
@@ -916,145 +1067,179 @@ class _AiTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final textTheme = Theme.of(context).textTheme;
-    final colorScheme = Theme.of(context).colorScheme;
-    final parked = parkRemainingMs > 0;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final brightness = theme.brightness;
     final detail = StringBuffer('${backend.kindLabel} · ${backend.model}');
     if (!backend.acceptsAudio) detail.write(' · text only');
     if (!backend.isConfigured && backend.enabled) detail.write(' · needs a key');
 
-    return Material(
-      color: isPreferred ? colorScheme.secondaryContainer : Colors.transparent,
-      borderRadius: BorderRadius.circular(10),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(10),
-        onTap: onEdit,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(6, 6, 0, 6),
-          child: Row(
-            children: [
-              Container(
-                width: 26,
-                height: 26,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: isReady
-                      ? colorScheme.primaryContainer
-                      : colorScheme.surfaceContainerHighest,
-                ),
-                child: Text('$rank',
-                    style: textTheme.labelSmall
-                        ?.copyWith(fontWeight: FontWeight.w700)),
+    final (statusText, statusState) = _status();
+
+    return InkWell(
+      onTap: onEdit,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 6, 12),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // Rank: this IS a sequence, so numbering carries meaning.
+            Container(
+              width: 24,
+              height: 24,
+              margin: const EdgeInsets.only(top: 1),
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: isPreferred ? scheme.primary : scheme.surfaceContainerHighest,
+                borderRadius: BorderRadius.circular(8),
               ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Flexible(
-                          child: Text(
-                            backend.displayName,
-                            style: textTheme.bodyMedium,
-                            overflow: TextOverflow.ellipsis,
+              child: Text(
+                '$rank',
+                style: theme.textTheme.labelSmall?.copyWith(
+                  fontWeight: FontWeight.w700,
+                  color: isPreferred
+                      ? scheme.onPrimary
+                      : scheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          backend.displayName,
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            fontWeight: FontWeight.w600,
                           ),
+                          overflow: TextOverflow.ellipsis,
                         ),
-                        if (isPreferred) ...[
-                          const SizedBox(width: 6),
-                          Icon(Icons.star_rounded,
-                              size: 15, color: colorScheme.primary),
-                        ],
-                        if (!backend.enabled) ...[
-                          const SizedBox(width: 6),
-                          Icon(Icons.visibility_off_outlined,
-                              size: 14, color: colorScheme.outline),
-                        ],
+                      ),
+                      if (isPreferred) ...[
+                        const SizedBox(width: 6),
+                        Icon(Icons.star_rounded,
+                            size: 15, color: scheme.primary),
                       ],
+                      if (!backend.enabled) ...[
+                        const SizedBox(width: 6),
+                        Icon(Icons.visibility_off_outlined,
+                            size: 14, color: scheme.onSurfaceVariant),
+                      ],
+                    ],
+                  ),
+                  const SizedBox(height: 1),
+                  Text(
+                    detail.toString(),
+                    style: theme.textTheme.bodySmall?.copyWith(fontSize: 12.5),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  const SizedBox(height: 5),
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: AppTokens.stateSoft(brightness, statusState),
+                      borderRadius: BorderRadius.circular(AppTokens.radiusPill),
                     ),
-                    Text(
-                      detail.toString(),
-                      style: textTheme.bodySmall?.copyWith(
-                        color: colorScheme.onSurface.withOpacity(0.6),
+                    child: Text(
+                      statusText,
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: AppTokens.state(brightness, statusState),
                       ),
-                      overflow: TextOverflow.ellipsis,
                     ),
-                    Text(
-                      parked
-                          ? 'Cooling down ${_fmt(parkRemainingMs)} · ${_errorLabel()}'
-                          : backend.healthLine,
-                      style: textTheme.bodySmall?.copyWith(
-                        color: parked
-                            ? Colors.orange.shade800
-                            : (backend.failures > 0
-                                ? colorScheme.error
-                                : (backend.lastSuccessAt > 0
-                                    ? Colors.green.shade700
-                                    : colorScheme.onSurface
-                                        .withOpacity(0.55))),
-                      ),
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ],
-                ),
-              ),
-              IconButton(
-                tooltip: 'Test this AI',
-                iconSize: 18,
-                visualDensity: VisualDensity.compact,
-                onPressed: busy ? null : onTest,
-                icon: busy
-                    ? const SizedBox(
-                        width: 14,
-                        height: 14,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.network_check_outlined),
-              ),
-              PopupMenuButton<String>(
-                tooltip: 'Options',
-                onSelected: (value) {
-                  if (value == 'first') {
-                    onMakeFirst();
-                  } else if (value == 'up') {
-                    onMoveUp();
-                  } else if (value == 'down') {
-                    onMoveDown();
-                  } else if (value == 'toggle') {
-                    onToggleEnabled();
-                  } else if (value == 'remove') {
-                    onRemove();
-                  } else {
-                    onEdit();
-                  }
-                },
-                itemBuilder: (_) => [
-                  if (!isPreferred)
-                    const PopupMenuItem(
-                        value: 'first', child: Text('Ask this one first')),
-                  if (canMoveUp)
-                    const PopupMenuItem(
-                        value: 'up', child: Text('Move up in the chain')),
-                  if (canMoveDown)
-                    const PopupMenuItem(
-                        value: 'down', child: Text('Move down in the chain')),
-                  PopupMenuItem(
-                      value: 'toggle',
-                      child: Text(
-                          backend.enabled ? 'Skip this AI' : 'Include this AI')),
-                  const PopupMenuItem(value: 'edit', child: Text('Edit…')),
-                  const PopupMenuItem(
-                      value: 'remove',
-                      child: Text('Remove',
-                          style: TextStyle(color: Colors.red))),
+                  ),
                 ],
               ),
-            ],
-          ),
+            ),
+            const SizedBox(width: 4),
+            IconButton(
+              tooltip: 'Test this AI',
+              iconSize: 18,
+              visualDensity: VisualDensity.compact,
+              onPressed: busy ? null : onTest,
+              icon: busy
+                  ? const SizedBox(
+                      width: 14,
+                      height: 14,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.bolt_outlined),
+            ),
+            PopupMenuButton<String>(
+              tooltip: 'Options',
+              iconSize: 18,
+              visualDensity: VisualDensity.compact,
+              onSelected: (value) {
+                switch (value) {
+                  case 'first':
+                    onMakeFirst();
+                  case 'up':
+                    onMoveUp();
+                  case 'down':
+                    onMoveDown();
+                  case 'toggle':
+                    onToggleEnabled();
+                  case 'remove':
+                    onRemove();
+                  default:
+                    onEdit();
+                }
+              },
+              itemBuilder: (_) => [
+                if (!isPreferred)
+                  const PopupMenuItem(
+                      value: 'first', child: Text('Ask this one first')),
+                if (canMoveUp)
+                  const PopupMenuItem(
+                      value: 'up', child: Text('Move up')),
+                if (canMoveDown)
+                  const PopupMenuItem(
+                      value: 'down', child: Text('Move down')),
+                PopupMenuItem(
+                    value: 'toggle',
+                    child: Text(
+                        backend.enabled ? 'Skip this AI' : 'Include this AI')),
+                const PopupMenuItem(value: 'edit', child: Text('Edit…')),
+                PopupMenuItem(
+                    value: 'remove',
+                    child: Text(
+                      'Remove',
+                      style: TextStyle(
+                        color: AppTokens.state(brightness, AppState.bad),
+                      ),
+                    )),
+              ],
+            ),
+          ],
         ),
       ),
     );
+  }
+
+  /// Dot + word: the state is legible without relying on colour alone.
+  (String, AppState) _status() {
+    if (parkRemainingMs > 0) {
+      return ('Cooling down ${_fmt(parkRemainingMs)}', AppState.warn);
+    }
+    if (!backend.enabled) {
+      return ('Skipped', AppState.muted);
+    }
+    if (!backend.isConfigured) {
+      return ('Needs a key', AppState.warn);
+    }
+    if (backend.failures > 0) {
+      return ('${backend.failures}× ${_errorLabel()}', AppState.bad);
+    }
+    if (backend.lastSuccessAt > 0) {
+      return ('Working', AppState.good);
+    }
+    return ('Not tested', AppState.muted);
   }
 
   String _errorLabel() => backend.lastErrorKind.isEmpty
@@ -1069,12 +1254,234 @@ class _AiTile extends StatelessWidget {
   }
 }
 
+/// "What the next message will do", spelled out in plain language.
+class _NextMessageCard extends StatelessWidget {
+  const _NextMessageCard({
+    required this.preview,
+    required this.attemptsPerBackend,
+    required this.failover,
+  });
+
+  final List<String>? preview;
+  final int attemptsPerBackend;
+  final bool failover;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+
+    final String title;
+    final String body;
+    if (preview == null) {
+      title = 'Nothing will be tried';
+      body = 'Add a key and a model, or reset health to retry a cooling AI.';
+    } else if (!failover || preview!.length == 1) {
+      title = 'Next message goes to ${preview!.first}';
+      body = 'No automatic switching. If it fails, you see the error.';
+    } else {
+      title = 'Next message: ${preview!.join(' → ')}';
+      body = 'Each AI is tried $attemptsPerBackend '
+          '${attemptsPerBackend == 1 ? 'time' : 'times'} with the same '
+          'recording before the next one takes over.';
+    }
+
+    return Container(
+      decoration: BoxDecoration(
+        color: scheme.primaryContainer,
+        borderRadius: BorderRadius.circular(AppTokens.radiusCard),
+      ),
+      padding: const EdgeInsets.all(16),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.route_outlined, size: 20, color: scheme.onPrimaryContainer),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    color: scheme.onPrimaryContainer,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  body,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: scheme.onPrimaryContainer,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The retry / failover rules.
+class _FailoverCard extends StatelessWidget {
+  const _FailoverCard({
+    required this.config,
+    required this.onSetFailover,
+    required this.onSetMaxAttempts,
+    required this.onSetAttemptsPerBackend,
+    required this.onSetCooldown,
+  });
+
+  final AiConfig config;
+  final ValueChanged<bool> onSetFailover;
+  final ValueChanged<int> onSetMaxAttempts;
+  final ValueChanged<int> onSetAttemptsPerBackend;
+  final ValueChanged<int> onSetCooldown;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+
+    return Container(
+      decoration: BoxDecoration(
+        color: scheme.surface,
+        borderRadius: BorderRadius.circular(AppTokens.radiusCard),
+        border: Border.all(color: scheme.outlineVariant),
+      ),
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('When an AI fails', style: theme.textTheme.titleSmall),
+          const SizedBox(height: 6),
+          Text(
+            config.failoverEnabled
+                ? 'An error is retried on the same AI, then the recording '
+                    'moves down the chain. If the last AI fails too, the '
+                    'message is not sent.'
+                : 'The first AI answers or the message fails. Nothing else is '
+                    'tried.',
+            style: theme.textTheme.bodySmall,
+          ),
+          const SizedBox(height: 4),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            dense: true,
+            title: const Text('Switch to the next AI automatically'),
+            value: config.failoverEnabled,
+            onChanged: onSetFailover,
+          ),
+          const Divider(height: 20),
+          _NumberChoice(
+            label: 'Tries per AI',
+            value: config.attemptsPerBackend,
+            max: AiConfig.kAiMaxAttemptsPerBackendLimit,
+            onChanged: onSetAttemptsPerBackend,
+          ),
+          const SizedBox(height: 12),
+          _NumberChoice(
+            label: 'AIs to try at most',
+            value: config.maxAttempts,
+            max: AiConfig.kAiMaxAttemptsLimit,
+            onChanged: onSetMaxAttempts,
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: Text('Cool down a failing AI',
+                    style: theme.textTheme.bodyMedium),
+              ),
+              DropdownButton<int>(
+                value: _cooldownValue(config.cooldownMs),
+                underline: const SizedBox.shrink(),
+                borderRadius:
+                    BorderRadius.circular(AppTokens.radiusField),
+                items: const [
+                  DropdownMenuItem(value: 30000, child: Text('30 sec')),
+                  DropdownMenuItem(value: 120000, child: Text('2 min')),
+                  DropdownMenuItem(value: 600000, child: Text('10 min')),
+                  DropdownMenuItem(value: 1800000, child: Text('30 min')),
+                ],
+                onChanged: (v) {
+                  if (v != null) onSetCooldown(v);
+                },
+              ),
+            ],
+          ),
+          const SizedBox(height: 2),
+          Text(
+            'The wait doubles with each further failure, up to an hour. '
+            'An AI that answers becomes the one asked first.',
+            style: theme.textTheme.bodySmall,
+          ),
+        ],
+      ),
+    );
+  }
+
+  static int _cooldownValue(int stored) {
+    for (final v in const [30000, 120000, 600000, 1800000]) {
+      if (v >= stored) return v;
+    }
+    return 1800000;
+  }
+}
+
+class _NumberChoice extends StatelessWidget {
+  const _NumberChoice({
+    required this.label,
+    required this.value,
+    required this.max,
+    required this.onChanged,
+  });
+
+  final String label;
+  final int value;
+  final int max;
+  final ValueChanged<int> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    // Label above the chips, not beside them: five chips plus a label do not
+    // fit on a 360dp phone, and an overflow stripe is a worse label than none.
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label, style: theme.textTheme.bodyMedium),
+        const SizedBox(height: 6),
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: [
+            for (var n = 1; n <= max; n++)
+              ChoiceChip(
+                label: Text('$n'),
+                selected: value == n,
+                onSelected: (_) => onChanged(n),
+                visualDensity: VisualDensity.compact,
+                showCheckmark: false,
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Add / edit one AI
 // ---------------------------------------------------------------------------
 
 class _AiEditorSheet extends StatefulWidget {
-  const _AiEditorSheet({this.initial, this.defaultKey = '', this.takenIds = const []});
+  const _AiEditorSheet({
+    this.initial,
+    this.defaultKey = '',
+    this.takenIds = const [],
+  });
 
   final AiBackend? initial;
   final String defaultKey;
@@ -1121,16 +1528,19 @@ class _AiEditorSheetState extends State<_AiEditorSheet> {
   void _submit() {
     final model = _model.text.trim();
     if (model.isEmpty) {
-      setState(() => _error = 'Type a model id, e.g. ${_isGemini ? 'gemini-3.5-flash-lite' : 'gpt-4o-mini'}.');
+      setState(() => _error =
+          'Type a model id, e.g. ${_isGemini ? 'gemini-3.5-flash-lite' : 'gpt-4o-mini'}.');
       return;
     }
     if (!RegExp(r'^[a-zA-Z0-9._:/-]+$').hasMatch(model)) {
-      setState(() => _error = 'Model ids use letters, numbers, dots and dashes.');
+      setState(() =>
+          _error = 'Model ids use letters, numbers, dots, dashes, : and /.');
       return;
     }
     final key = _useDefaultKey ? widget.defaultKey.trim() : _key.text.trim();
     if (key.isEmpty) {
-      setState(() => _error = 'Add an API key (or a default key for it to use).');
+      setState(
+          () => _error = 'Add an API key, or set a default key for it to use.');
       return;
     }
     final base = _baseUrl.text.trim();
@@ -1163,65 +1573,66 @@ class _AiEditorSheetState extends State<_AiEditorSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final textTheme = Theme.of(context).textTheme;
+    final theme = Theme.of(context);
     return Padding(
       padding: EdgeInsets.only(
-        left: 20,
-        right: 20,
-        top: 18,
-        bottom: MediaQuery.of(context).viewInsets.bottom + 18,
+        left: AppTokens.pagePadding,
+        right: AppTokens.pagePadding,
+        top: 4,
+        bottom: MediaQuery.of(context).viewInsets.bottom + 20,
       ),
       child: SingleChildScrollView(
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
           children: [
             Text(
               widget.initial == null ? 'Add an AI' : 'Edit this AI',
-              style: textTheme.titleMedium,
+              style: theme.textTheme.titleLarge,
             ),
-            const SizedBox(height: 10),
-            Text('Provider', style: textTheme.bodySmall),
-            Row(
-              children: [
-                Expanded(
-                  child: ChoiceChip(
-                    label: const Text('Google Gemini'),
-                    selected: _isGemini,
-                    onSelected: (_) => setState(() => _kind = kAiKindGemini),
-                  ),
+            const SizedBox(height: 16),
+            SegmentedButton<String>(
+              segments: const [
+                ButtonSegment(
+                  value: kAiKindGemini,
+                  label: Text('Gemini'),
+                  icon: Icon(Icons.auto_awesome_outlined, size: 18),
                 ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: ChoiceChip(
-                    label: const Text('OpenAI-compatible'),
-                    selected: !_isGemini,
-                    onSelected: (_) => setState(() => _kind = kAiKindOpenAi),
-                  ),
+                ButtonSegment(
+                  value: kAiKindOpenAi,
+                  label: Text('OpenAI-compatible'),
+                  icon: Icon(Icons.hub_outlined, size: 18),
                 ),
               ],
+              selected: {_kind},
+              onSelectionChanged: (s) => setState(() {
+                _kind = s.first;
+                _model.text = '';
+              }),
+              showSelectedIcon: false,
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 14),
             TextField(
               controller: _model,
+              autocorrect: false,
+              enableSuggestions: false,
               decoration: InputDecoration(
                 labelText: 'Model id',
                 hintText: _isGemini ? kDefaultModelId : 'gpt-4o-mini',
-                border: const OutlineInputBorder(),
-                isDense: true,
+                helperText: _isGemini
+                    ? 'gemini-3.1-flash-lite, gemini-3.5-flash-lite…'
+                    : 'gpt-4o-mini, whisper-large-v3…',
               ),
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 12),
             TextField(
               controller: _name,
               decoration: const InputDecoration(
-                labelText: 'Label (shown on the keyboard)',
-                hintText: 'Gemini backup',
-                border: OutlineInputBorder(),
-                isDense: true,
+                labelText: 'Label',
+                hintText: 'Shown on the keyboard',
               ),
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 12),
             CheckboxListTile(
               contentPadding: EdgeInsets.zero,
               dense: true,
@@ -1234,29 +1645,29 @@ class _AiEditorSheetState extends State<_AiEditorSheet> {
                 widget.defaultKey.trim().isEmpty
                     ? 'Needs its own key (no default key set)'
                     : 'Use the default API key',
-                style: textTheme.bodySmall,
+                style: theme.textTheme.bodySmall,
               ),
             ),
             if (!_useDefaultKey)
               TextField(
                 controller: _key,
                 obscureText: true,
+                autocorrect: false,
+                enableSuggestions: false,
                 decoration: InputDecoration(
                   labelText: 'API key',
                   hintText: _isGemini ? 'AIza…' : 'sk-…',
-                  border: const OutlineInputBorder(),
-                  isDense: true,
                 ),
               ),
             if (!_isGemini) ...[
-              const SizedBox(height: 8),
+              const SizedBox(height: 12),
               TextField(
                 controller: _baseUrl,
+                autocorrect: false,
+                enableSuggestions: false,
                 decoration: const InputDecoration(
                   labelText: 'Base URL (optional)',
                   helperText: 'OpenAI, Groq, OpenRouter, LM Studio, Ollama…',
-                  border: OutlineInputBorder(),
-                  isDense: true,
                 ),
               ),
             ],
@@ -1268,21 +1679,22 @@ class _AiEditorSheetState extends State<_AiEditorSheet> {
               subtitle: Text(
                 _acceptsAudio
                     ? 'Used for voice dictation.'
-                    : 'Text-only model: used when a voice request falls back '
-                        'is disabled, never for dictation.',
-                style: textTheme.bodySmall,
+                    : 'Text-only model: skipped when dictating.',
+                style: theme.textTheme.bodySmall,
               ),
               value: _acceptsAudio,
               onChanged: (v) => setState(() => _acceptsAudio = v),
             ),
             if (_error != null)
               Padding(
-                padding: const EdgeInsets.only(top: 6),
-                child: Text(_error!,
-                    style: textTheme.bodySmall
-                        ?.copyWith(color: Theme.of(context).colorScheme.error)),
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                  _error!,
+                  style: theme.textTheme.bodySmall
+                      ?.copyWith(color: Theme.of(context).colorScheme.error),
+                ),
               ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 16),
             Row(
               children: [
                 Expanded(
@@ -1309,121 +1721,191 @@ class _AiEditorSheetState extends State<_AiEditorSheet> {
 }
 
 // ---------------------------------------------------------------------------
-// Shared widgets
+// Preferences
 // ---------------------------------------------------------------------------
 
-class _Header extends StatelessWidget {
-  const _Header();
+class _PreferencesCard extends StatelessWidget {
+  const _PreferencesCard({
+    required this.haptics,
+    required this.sound,
+    required this.theme,
+    required this.onHaptics,
+    required this.onSound,
+    required this.onTheme,
+  });
+
+  final bool haptics;
+  final bool sound;
+  final String theme;
+  final ValueChanged<bool> onHaptics;
+  final ValueChanged<bool> onSound;
+  final ValueChanged<String> onTheme;
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final textTheme = Theme.of(context).textTheme;
-    return Row(
-      children: [
-        Container(
-          width: 52,
-          height: 52,
-          decoration: BoxDecoration(
-            color: colorScheme.primaryContainer,
-            borderRadius: BorderRadius.circular(14),
+    final t = Theme.of(context);
+    final scheme = t.colorScheme;
+
+    return Container(
+      decoration: BoxDecoration(
+        color: scheme.surface,
+        borderRadius: BorderRadius.circular(AppTokens.radiusCard),
+        border: Border.all(color: scheme.outlineVariant),
+      ),
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Haptic feedback'),
+            subtitle: Text('Vibrate on key press', style: t.textTheme.bodySmall),
+            value: haptics,
+            onChanged: onHaptics,
           ),
-          child: Icon(Icons.keyboard_alt_rounded,
-              size: 28, color: colorScheme.onPrimaryContainer),
-        ),
-        const SizedBox(width: 14),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          const Divider(height: 1),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Key sound'),
+            subtitle: Text('Click on each key', style: t.textTheme.bodySmall),
+            value: sound,
+            onChanged: onSound,
+          ),
+          const Divider(height: 1),
+          const SizedBox(height: 12),
+          Text('Appearance', style: t.textTheme.titleSmall),
+          const SizedBox(height: 8),
+          Row(
             children: [
-              Text(appTitle,
-                  style:
-                      textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
-              Text(
-                'System keyboard (IME) for Android',
-                style: textTheme.bodySmall?.copyWith(
-                  color: colorScheme.onSurface.withOpacity(0.7),
+              for (final option in const [
+                ('system', 'System', Icons.brightness_auto_outlined),
+                ('light', 'Light', Icons.light_mode_outlined),
+                ('dark', 'Dark', Icons.dark_mode_outlined),
+              ])
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: _ThemeChoice(
+                      label: option.$2,
+                      icon: option.$3,
+                      selected: theme == option.$1,
+                      onTap: () => onTheme(option.$1),
+                    ),
+                  ),
                 ),
-              ),
             ],
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }
 
-class _StatusCard extends StatelessWidget {
-  const _StatusCard({
-    required this.enabled,
-    required this.onOpenSettings,
-    required this.onShowPicker,
+class _ThemeChoice extends StatelessWidget {
+  const _ThemeChoice({
+    required this.label,
+    required this.icon,
+    required this.selected,
+    required this.onTap,
   });
 
-  final bool enabled;
-  final VoidCallback onOpenSettings;
-  final VoidCallback onShowPicker;
+  final String label;
+  final IconData icon;
+  final bool selected;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final textTheme = Theme.of(context).textTheme;
-    final statusColor =
-        enabled ? Colors.green.shade600 : colorScheme.error;
+    final scheme = Theme.of(context).colorScheme;
+    return Material(
+      color: selected ? scheme.primaryContainer : Colors.transparent,
+      borderRadius: BorderRadius.circular(AppTokens.radiusField),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(AppTokens.radiusField),
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(AppTokens.radiusField),
+            border: Border.all(
+              color: selected ? scheme.primary : scheme.outlineVariant,
+            ),
+          ),
+          child: Column(
+            children: [
+              Icon(
+                icon,
+                size: 20,
+                color: selected ? scheme.primary : scheme.onSurfaceVariant,
+              ),
+              const SizedBox(height: 4),
+              Text(
+                label,
+                style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                      fontWeight: FontWeight.w600,
+                      color:
+                          selected ? scheme.onPrimaryContainer : scheme.onSurface,
+                    ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
 
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+// ---------------------------------------------------------------------------
+// How it works
+// ---------------------------------------------------------------------------
+
+class _HowItWorks extends StatelessWidget {
+  const _HowItWorks();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+
+    return Container(
+      decoration: BoxDecoration(
+        color: scheme.surface,
+        borderRadius: BorderRadius.circular(AppTokens.radiusCard),
+        border: Border.all(color: scheme.outlineVariant),
+      ),
+      child: Theme(
+        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+        child: ExpansionTile(
+          title: Text('How dictation works', style: theme.textTheme.titleSmall),
+          tilePadding: const EdgeInsets.symmetric(horizontal: 16),
+          childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          expandedCrossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              children: [
-                Container(
-                  width: 12,
-                  height: 12,
-                  decoration: BoxDecoration(
-                    color: statusColor,
-                    shape: BoxShape.circle,
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    enabled ? 'Keyboard is enabled' : 'Keyboard not enabled yet',
-                    style: textTheme.titleMedium,
-                  ),
-                ),
-              ],
+            _Step(
+              number: 1,
+              title: 'Type, or tap the mic',
+              body: 'The keyboard works offline. Voice is optional and uses '
+                  'your own API keys.',
             ),
-            const SizedBox(height: 6),
-            Text(
-              enabled
-                  ? 'Great! Open any text field and pick '
-                      '$appTitle from the keyboard switcher.'
-                  : 'Enable it in system settings, then pick it from the '
-                      'keyboard switcher when a text field is focused.',
-              style: textTheme.bodySmall?.copyWith(
-                color: colorScheme.onSurface.withOpacity(0.75),
-              ),
+            _Step(
+              number: 2,
+              title: 'The recording goes to the first AI',
+              body: 'Up to three minutes. Each AI gets '
+                  '${AiConfig.kAiDefaultAttemptsPerBackend} tries with the '
+                  'same audio before the next one is asked.',
             ),
-            const SizedBox(height: 14),
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton.icon(
-                onPressed: onOpenSettings,
-                icon: const Icon(Icons.settings_outlined),
-                label: Text(enabled ? 'Keyboard settings' : 'Enable keyboard'),
-              ),
+            _Step(
+              number: 3,
+              title: 'A working AI is remembered',
+              body: 'Whoever answers is asked first next time. A failing AI '
+                  'cools down, then rejoins.',
             ),
-            const SizedBox(height: 8),
-            SizedBox(
-              width: double.infinity,
-              child: OutlinedButton.icon(
-                onPressed: onShowPicker,
-                icon: const Icon(Icons.keyboard_alt_outlined),
-                label: const Text('Open keyboard switcher'),
-              ),
+            _Step(
+              number: 4,
+              title: 'Your keys stay on this device',
+              body: 'Audio and keys are only sent to the provider you chose, '
+                  'only when you send a recording.',
+              last: true,
             ),
           ],
         ),
@@ -1432,68 +1914,60 @@ class _StatusCard extends StatelessWidget {
   }
 }
 
-class _HowToCard extends StatelessWidget {
-  const _HowToCard();
+class _Step extends StatelessWidget {
+  const _Step({
+    required this.number,
+    required this.title,
+    required this.body,
+    this.last = false,
+  });
+
+  final int number;
+  final String title;
+  final String body;
+  final bool last;
 
   @override
   Widget build(BuildContext context) {
-    final textTheme = Theme.of(context).textTheme;
-    final colorScheme = Theme.of(context).colorScheme;
-
-    const steps = [
-      'Tap "Enable keyboard" above and turn on OneLiton Keyboard in system settings.',
-      'Add one or more AIs below (key + model) and grant the microphone.',
-      'Open any text field in any app and pick OneLiton Keyboard.',
-      'Type, or tap the mic to dictate and send for transcription.',
-      'If an AI errors out mid-dictation, the next one answers the same '
-          'recording — the keyboard remembers who worked and asks it first '
-          'next time.',
-    ];
-
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('How it works', style: textTheme.titleMedium),
-            const SizedBox(height: 10),
-            for (var i = 0; i < steps.length; i++)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Container(
-                      width: 22,
-                      height: 22,
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color: colorScheme.secondaryContainer,
-                        shape: BoxShape.circle,
-                      ),
-                      child: Text(
-                        '${i + 1}',
-                        style: textTheme.labelSmall?.copyWith(
-                          color: colorScheme.onSecondaryContainer,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        steps[i],
-                        style: textTheme.bodySmall?.copyWith(
-                          color: colorScheme.onSurface.withOpacity(0.8),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Padding(
+      padding: EdgeInsets.only(bottom: last ? 0 : 14),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 22,
+            height: 22,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: scheme.primaryContainer,
+              shape: BoxShape.circle,
+            ),
+            child: Text(
+              '$number',
+              style: theme.textTheme.labelSmall?.copyWith(
+                fontWeight: FontWeight.w700,
+                color: scheme.onPrimaryContainer,
               ),
-          ],
-        ),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: theme.textTheme.bodyMedium
+                      ?.copyWith(fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(height: 2),
+                Text(body, style: theme.textTheme.bodySmall),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }

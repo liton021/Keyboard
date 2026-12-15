@@ -353,9 +353,11 @@ class KeyboardService : InputMethodService() {
     /** One fixed-height row: tools, word suggestions, or ongoing voice input. */
     private fun toolbarRow(): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
         layoutParams = LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, dp(TOOLBAR_ROW_DP)
         ).apply { bottomMargin = dp(ROW_GAP_DP) }
+        setPadding(dp(KEY_MARGIN_DP), 0, dp(KEY_MARGIN_DP), 0)
         toolbarView = this
         renderedToolbarMode = null
         refreshToolbar()
@@ -900,11 +902,12 @@ class KeyboardService : InputMethodService() {
             if (!stamp.isCurrent(editorSessionId, voiceRequestId, !destroyed, true)) return@Thread
             val result = AiFailover.run(
                 planned = chain,
+                attemptsPerBackend = settings.attemptsPerBackend,
                 isCancelled = {
                     !stamp.isCurrent(editorSessionId, voiceRequestId, !destroyed, true)
                 },
-                onAttempt = { backend, index ->
-                    announceAttempt(backend.displayName, index + 1, chain.size)
+                onAttempt = { backend, backendIndex, attemptIndex ->
+                    announceAttempt(backend.displayName, backendIndex, chain.size, attemptIndex, settings.attemptsPerBackend)
                 }
             ) { backend ->
                 val startedAt = System.currentTimeMillis()
@@ -991,15 +994,26 @@ class KeyboardService : InputMethodService() {
         }
     }
 
-    /** "Transcribing… AI 2/3 · GPT-4o" — the moment a fallback takes over. */
-    private fun announceAttempt(label: String, index: Int, total: Int) {
+    /**
+     * "Transcribing… AI 2/3 · GPT-4o" — and, on a retry of the same AI,
+     * "Retrying AI 2/3 (try 2/2) · GPT-4o", so the wait is explained.
+     */
+    private fun announceAttempt(
+        label: String,
+        backendIndex: Int,
+        backendTotal: Int,
+        attemptIndex: Int,
+        attemptsPerBackend: Int
+    ) {
         handler.post {
             if (voiceState != VoiceState.TRANSCRIBING) return@post
-            voiceAttemptFallback = index > 1
-            voiceAttemptNote = if (total > 1) {
-                "Transcribing… AI $index/$total · $label"
-            } else {
-                "Transcribing… $label"
+            voiceAttemptFallback = backendIndex > 1
+            voiceAttemptNote = when {
+                backendTotal > 1 && attemptIndex > 1 ->
+                    "Retrying AI $backendIndex/$backendTotal · $label (try $attemptIndex/$attemptsPerBackend)"
+                backendTotal > 1 -> "Transcribing… AI $backendIndex/$backendTotal · $label"
+                attemptIndex > 1 -> "Retrying $label (try $attemptIndex/$attemptsPerBackend)"
+                else -> "Transcribing… $label"
             }
             updateVoiceStatus()
         }
@@ -1050,20 +1064,20 @@ class KeyboardService : InputMethodService() {
             voiceState == VoiceState.RECORDING -> {
                 val elapsed = (System.currentTimeMillis() - recordingStartedMs) / 1000
                 msg = "●  ${fmtTime(elapsed)} / 3:00"
-                color = 0xFFE57373.toInt()
+                color = p.bad
             }
             voiceState == VoiceState.TRANSCRIBING -> {
                 msg = voiceAttemptNote ?: "Transcribing…"
-                // Amber while a backup AI is answering instead of the first one.
-                color = if (voiceAttemptFallback) 0xFFFFB74D.toInt() else p.superColor
+                // Amber while a retry/backup is answering instead of the first try.
+                color = if (voiceAttemptFallback) p.warn else p.superColor
             }
             voiceError != null -> {
                 msg = voiceError!!
-                color = 0xFFE57373.toInt()
+                color = p.bad
             }
             aiReadyCount == 0 -> {
                 msg = "No key — tap the gear to add an AI"
-                color = 0xFFE57373.toInt()
+                color = p.bad
             }
         }
         if (editorPolicy.voice && voiceState == VoiceState.IDLE &&
@@ -1075,6 +1089,7 @@ class KeyboardService : InputMethodService() {
                 aiReadyCount > 1 -> "Ready — $aiReadyCount AIs ✓"
                 else -> "Ready — key ✓"
             }
+            color = p.good
         }
         v.text = msg
         v.setTextColor(color)
@@ -1369,6 +1384,9 @@ class KeyboardService : InputMethodService() {
     }
 
     private fun saveLanguage() {
+        val prefs = getSharedPreferences(AiConfigStore.FLUTTER_PREFS_FILE, Context.MODE_PRIVATE)
+        prefs.edit().putString("flutter.$kPrefLanguage", keyboardLanguage.code).commit()
+        // Mirror to the legacy file too, so either reader sees the choice.
         getSharedPreferences("${packageName}_preferences", Context.MODE_PRIVATE)
             .edit().putString(kPrefLanguage, keyboardLanguage.code).apply()
     }
@@ -1435,24 +1453,35 @@ class KeyboardService : InputMethodService() {
         handler.removeCallbacks(backspaceRepeat)
     }
 
-    /** Reads the same prefs the Flutter settings app writes. */
+    /**
+     * Reads the same prefs the Flutter settings app writes.
+     *
+     * The Flutter `shared_preferences` plugin keeps its values in
+     * `FlutterSharedPreferences` with a `flutter.` prefix — NOT in
+     * `<package>_preferences`. Reading the wrong file was why app settings
+     * (key, haptics, theme) looked like they were never saved. The old file is
+     * still checked as a fallback so an earlier build's values survive.
+     */
     private fun loadPrefs() {
         try {
-            val prefs =
+            val pluginPrefs = getSharedPreferences(AiConfigStore.FLUTTER_PREFS_FILE, Context.MODE_PRIVATE)
+            val legacyPrefs =
                 getSharedPreferences("${packageName}_preferences", Context.MODE_PRIVATE)
-            // The Flutter shared_preferences plugin stores keys with a
-            // "flutter." prefix; fall back to the bare key for safety.
-            hapticsEnabled =
-                prefs.getBoolean("flutter.$kPrefHaptics", prefs.getBoolean(kPrefHaptics, true))
-            soundEnabled =
-                prefs.getBoolean("flutter.$kPrefSound", prefs.getBoolean(kPrefSound, false))
-            themeMode =
-                prefs.getString(
-                    "flutter.$kPrefTheme",
-                    prefs.getString(kPrefTheme, "system") ?: "system"
-                ) ?: "system"
-            keyboardLanguage = KeyboardLanguage.fromCode(prefs.getString(kPrefLanguage, "en"))
-            Log.d(TAG, "prefs: haptics=$hapticsEnabled sound=$soundEnabled theme=$themeMode")
+
+            fun readBool(key: String, fallback: Boolean): Boolean =
+                pluginPrefs.getBoolean("flutter.$key", legacyPrefs.getBoolean(key, fallback))
+
+            fun readString(key: String, fallback: String): String =
+                pluginPrefs.getString("flutter.$key", null)
+                    ?: pluginPrefs.getString(key, null)
+                    ?: legacyPrefs.getString(key, null)
+                    ?: fallback
+
+            hapticsEnabled = readBool(kPrefHaptics, true)
+            soundEnabled = readBool(kPrefSound, false)
+            themeMode = readString(kPrefTheme, "system")
+            keyboardLanguage = KeyboardLanguage.fromCode(readString(kPrefLanguage, "en"))
+            Log.d(TAG, "prefs: haptics=$hapticsEnabled sound=$soundEnabled theme=$themeMode lang=$keyboardLanguage")
         } catch (t: Throwable) {
             Log.e(TAG, "loadPrefs failed", t)
         }

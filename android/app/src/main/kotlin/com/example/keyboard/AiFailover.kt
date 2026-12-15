@@ -78,6 +78,12 @@ internal object AiFailover {
     /**
      * Tries [planned] in order, stopping at the first success.
      *
+     * Each AI is asked up to [attemptsPerBackend] times with the SAME recording
+     * before the chain moves on, so a one-off network blip does not cost the
+     * user their message. Only when an AI has used all of its tries does the
+     * next one get the audio; when the last AI is out of tries too, the whole
+     * message fails.
+     *
      * [call] performs the request (and must never throw — the caller maps its
      * exception to [AiOutcome.Failure]); [isCancelled] is checked before every
      * attempt so a cancelled or stale voice request abandons the chain instead
@@ -85,27 +91,35 @@ internal object AiFailover {
      */
     fun run(
         planned: List<AiBackend>,
+        attemptsPerBackend: Int = AiSettings.DEFAULT_ATTEMPTS_PER_BACKEND,
         isCancelled: () -> Boolean = { false },
-        onAttempt: (AiBackend, Int) -> Unit = { _, _ -> },
+        onAttempt: (AiBackend, Int, Int) -> Unit = { _, _, _ -> },
         call: (AiBackend) -> AiOutcome
     ): RunResult {
+        val tries = attemptsPerBackend.coerceAtLeast(1)
         val attempts = mutableListOf<AiAttempt>()
-        for ((index, backend) in planned.withIndex()) {
-            if (isCancelled()) {
-                return RunResult(backend = null, attempts = attempts, cancelled = true)
-            }
-            onAttempt(backend, index)
-            val outcome = call(backend)
-            attempts += AiAttempt(backend.id, backend.displayName, outcome)
-            when (outcome) {
-                is AiOutcome.Success ->
-                    return RunResult(backend, outcome.text, attempts, cancelled = false)
-                is AiOutcome.Failure -> if (!outcome.kind.failOver) {
-                    return RunResult(
-                        backend = null,
-                        attempts = attempts,
-                        cancelled = outcome.kind == AiErrorKind.CANCELLED
-                    )
+        for ((backendIndex, backend) in planned.withIndex()) {
+            for (attemptIndex in 0 until tries) {
+                if (isCancelled()) {
+                    return RunResult(backend = null, attempts = attempts, cancelled = true)
+                }
+                onAttempt(backend, backendIndex + 1, attemptIndex + 1)
+                val outcome = call(backend)
+                attempts += AiAttempt(backend.id, backend.displayName, outcome)
+                when (outcome) {
+                    is AiOutcome.Success ->
+                        return RunResult(backend, outcome.text, attempts, cancelled = false)
+                    is AiOutcome.Failure -> {
+                        // A cancellation is the user's choice, not a strike: it
+                        // ends the chain at once instead of retrying.
+                        if (outcome.kind == AiErrorKind.CANCELLED) {
+                            return RunResult(backend = null, attempts = attempts, cancelled = true)
+                        }
+                        if (!outcome.kind.failOver) {
+                            return RunResult(backend = null, attempts = attempts, cancelled = false)
+                        }
+                        // Otherwise this AI earns its retry with the same audio.
+                    }
                 }
             }
         }
@@ -164,17 +178,32 @@ internal object AiFailover {
         return settings.copy(backends = backends, preferredId = preferred, savedAt = now)
     }
 
-    /** Applies every attempt of a finished message in one write. */
+    /**
+     * Applies every attempt of a finished message in one write.
+     *
+     * Retries of the SAME AI are collapsed first: a backend that failed twice
+     * is struck down once, so `attemptsPerBackend = 2` does not double the
+     * cool-down penalty. The winner is always promoted.
+     */
     fun applyOutcome(settings: AiSettings, result: RunResult, now: Long): AiSettings {
         var out = settings
         for (attempt in result.attempts) {
             out = when (val outcome = attempt.outcome) {
                 is AiOutcome.Success -> markSuccess(out, attempt.backendId, now, outcome.ms)
-                is AiOutcome.Failure -> markFailure(out, attempt, now)
+                is AiOutcome.Failure ->
+                    // Every retry of one AI in this message counts as ONE strike:
+                    // the retry exists to survive a blip, not to double a penalty.
+                    if (isFirstFailureOf(out, attempt, result)) markFailure(out, attempt, now) else out
             }
         }
         return out
     }
+
+    /** True when this attempt is the first failure of its backend in the run. */
+    private fun isFirstFailureOf(settings: AiSettings, attempt: AiAttempt, result: RunResult): Boolean =
+        result.attempts
+            .filter { it.backendId == attempt.backendId }
+            .firstOrNull { it.outcome is AiOutcome.Failure } === attempt
 
     /** "Reset health": forget every failure so all AIs are tried again. */
     fun clearHealth(settings: AiSettings): AiSettings = settings.copy(
@@ -193,15 +222,20 @@ internal object AiFailover {
     )
 
     /**
-     * What to tell the user after the chain. A single failure keeps its own
-     * message; several failures are summarised, one backend per line.
+     * What to tell the user after the chain. One line per AI, with its retry
+     * count when it took more than one try; the last error of each AI is the
+     * one shown, since that is what finally moved the chain on.
      */
     fun failureText(result: RunResult): String {
-        val errors = result.failures
-        if (errors.isEmpty()) return "No AI replied"
-        if (errors.size == 1) return detail(errors.first())
-        return "All ${errors.size} AIs failed — " +
-            errors.joinToString("; ") { "${it.label}: ${detail(it)}" }
+        val perBackend = result.attempts.groupBy { it.backendId }
+        if (perBackend.isEmpty()) return "No AI replied"
+        val lines = perBackend.map { (_, tries) ->
+            val last = tries.last()
+            val note = if (tries.size > 1) " (${tries.size} tries)" else ""
+            "${last.label}$note: ${detail(last)}"
+        }
+        if (lines.size == 1) return lines.first()
+        return "All ${lines.size} AIs failed — " + lines.joinToString("; ")
     }
 
     private fun detail(attempt: AiAttempt): String = when (val outcome = attempt.outcome) {
@@ -214,7 +248,13 @@ internal object AiFailover {
     fun fallbackNote(result: RunResult): String? {
         if (!result.usedFallback) return null
         val winner = result.backend ?: return null
-        val failed = result.failures.joinToString(", ") { it.label }
+        val failed = result.failures
+            .groupBy { it.backendId }
+            .values
+            .joinToString(", ") { tries ->
+                val label = tries.first().label
+                if (tries.size > 1) "$label ×${tries.size}" else label
+            }
         return "Switched to ${winner.displayName} ✓ ($failed failed)"
     }
 

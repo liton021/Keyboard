@@ -94,6 +94,35 @@ class MainActivity : FlutterActivity() {
                             }.start()
                         }
                     }
+                    /**
+                     * The settings app's save. Writing the config through the
+                     * SAME store the IME reads is what keeps the two screens in
+                     * agreement: `AiConfigStore.save` writes `ai_config.json`
+                     * and the mirrored prefs in Flutter's own file, so the mic
+                     * has a key the moment the app saves one.
+                     */
+                    "saveAiConfig" -> {
+                        val json = call.argument<String>("json").orEmpty()
+                        try {
+                            val decoded = AiConfigStore.decode(json)
+                            if (decoded == null) {
+                                result.error("BAD_CONFIG", "Not an AI config document", null)
+                            } else {
+                                AiConfigStore.save(this, decoded)
+                                result.success(true)
+                            }
+                        } catch (e: Exception) {
+                            result.error("SAVE_FAILED", e.message, null)
+                        }
+                    }
+                    /** Read back what the keyboard sees, for a consistency check. */
+                    "loadAiConfig" -> {
+                        try {
+                            result.success(AiConfigStore.encode(AiConfigStore.load(this)))
+                        } catch (e: Exception) {
+                            result.error("LOAD_FAILED", e.message, null)
+                        }
+                    }
                     "openAiSettings" -> {
                         try {
                             startActivity(

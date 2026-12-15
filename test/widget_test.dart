@@ -29,10 +29,17 @@ void main() {
   /// The native side of the channel: IME state plus one AI ping, which answers
   /// successfully for `a-model` and with a rate-limit error for everything else
   /// — enough to watch the chain being walked in order.
-  void mockChannel({List<String> tested = const []}) {
+  ///
+  /// `saved` collects the config documents the app hands to the native store:
+  /// that call is what keeps the keyboard and the app in agreement.
+  void mockChannel({List<String> tested = const [], List<String>? saved}) {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, (call) async {
       if (call.method == 'isImeEnabled') return false;
+      if (call.method == 'saveAiConfig') {
+        saved?.add('${call.arguments['json']}');
+        return true;
+      }
       if (call.method == 'testAiBackend') {
         final model = '${call.arguments['model']}';
         tested.add(model);
@@ -60,13 +67,14 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('OneLiton Keyboard'), findsWidgets);
-    expect(find.text('Keyboard not enabled yet'), findsOneWidget);
-    expect(find.text('Preferences'), findsOneWidget);
+    // The state is a word, not just a colour: "off" is readable at a glance.
+    expect(find.text('Keyboard is off'), findsOneWidget);
+    expect(find.text('Keyboard'), findsOneWidget);
     expect(find.text('Haptic feedback'), findsOneWidget);
     expect(find.text('Key sound'), findsOneWidget);
 
     await openAiCard(tester);
-    expect(find.text('How it works'), findsOneWidget);
+    expect(find.text('How dictation works'), findsOneWidget);
   });
 
   testWidgets('a fresh install offers one Gemini slot and the failover rules',
@@ -78,13 +86,15 @@ void main() {
     await tester.pumpAndSettle();
     await openAiCard(tester);
 
-    expect(find.text('Voice input — AI models'), findsOneWidget);
+    expect(find.text('Voice input'), findsOneWidget);
     // No key yet: the keyboard would ask nothing until one is filled in.
     expect(find.text('No AI set up'), findsOneWidget);
     expect(find.textContaining('gemini-3.1-flash-lite'), findsWidgets);
     expect(find.text('Add an AI'), findsOneWidget);
-    expect(find.text('Try at most'), findsOneWidget);
-    expect(find.text('If one fails'), findsOneWidget);
+    // The retry rule is on screen with its own label, not hidden in a menu.
+    expect(find.text('Tries per AI'), findsOneWidget);
+    expect(find.text('AIs to try at most'), findsOneWidget);
+    expect(find.text('When an AI fails'), findsOneWidget);
     expect(find.text('Switch to the next AI automatically'), findsOneWidget);
   });
 
@@ -119,9 +129,10 @@ void main() {
     expect(find.text('1 of 2 AIs ✓ · auto-switch · 1 cooling'), findsOneWidget);
     expect(find.text('Backup'), findsOneWidget);
     expect(find.textContaining('Cooling down'), findsOneWidget);
-    expect(find.textContaining('Next message: Primary'), findsOneWidget);
+    // Only the healthy AI is in the preview, so it is "goes to Primary".
+    expect(find.text('Next message goes to Primary'), findsOneWidget);
     // the cooling AI is not in the preview of the next message
-    expect(find.textContaining('Next message: Primary → Backup'), findsNothing);
+    expect(find.textContaining('Primary → Backup'), findsNothing);
   });
 
   testWidgets('test-all walks the chain and reports each AI', (tester) async {
@@ -156,7 +167,8 @@ void main() {
     SharedPreferences.setMockInitialValues({
       kPrefGeminiKey: 'AIza-default',
     });
-    mockChannel();
+    final saved = <String>[];
+    mockChannel(saved: saved);
 
     await tester.pumpWidget(const KeyboardSettingsApp());
     await tester.pumpAndSettle();
@@ -171,15 +183,50 @@ void main() {
 
     final prefs = await SharedPreferences.getInstance();
     await prefs.reload();
-    final saved = AiConfig.decode(prefs.getString(kPrefAiConfig));
-    expect(saved, isNotNull);
+    final raw = prefs.getString(kPrefAiConfig);
+    final config = AiConfig.decode(raw);
+    expect(config, isNotNull);
     expect(
-      saved!.backends.map((b) => b.model),
+      config!.backends.map((b) => b.model),
       containsAllInOrder(['gemini-3.1-flash-lite', 'gemini-3.5-flash-lite']),
     );
     // the new AI picked up the default key, like the native screen promises
-    expect(saved.backends.last.key, 'AIza-default');
-    expect(jsonDecode(prefs.getString(kPrefAiConfig)!), isA<Map<String, dynamic>>());
+    expect(config.backends.last.key, 'AIza-default');
+    expect(jsonDecode(raw!), isA<Map<String, dynamic>>());
+
+    // …and the SAME document went to the native store the keyboard reads.
+    // This is the regression test for "I saved a key but the keyboard says
+    // no key": a prefs-only write is not enough.
+    expect(saved, isNotEmpty);
+    final native = AiConfig.decode(saved.last)!;
+    expect(native.backends.map((b) => b.id), config.backends.map((b) => b.id));
+    expect(native.backends.last.key, 'AIza-default');
+  });
+
+  testWidgets('the retry count is editable and saved with the chain',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({
+      kPrefGeminiKey: 'AIza-default',
+    });
+    final saved = <String>[];
+    mockChannel(saved: saved);
+
+    await tester.pumpWidget(const KeyboardSettingsApp());
+    await tester.pumpAndSettle();
+    await openAiCard(tester);
+
+    expect(find.text('Tries per AI'), findsOneWidget);
+    // The chips sit under their own label: tap "3" inside the tries-per-AI row.
+    final triesRow = find.ancestor(
+      of: find.text('Tries per AI'),
+      matching: find.byType(Column),
+    ).first;
+    await tester.tap(
+      find.descendant(of: triesRow, matching: find.text('3')).first,
+    );
+    await tester.pumpAndSettle();
+
+    expect(AiConfig.decode(saved.last)!.attemptsPerBackend, 3);
   });
 
   testWidgets('a one-AI install migrates to a chain, default model first',

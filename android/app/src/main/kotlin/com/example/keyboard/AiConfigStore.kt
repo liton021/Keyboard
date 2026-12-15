@@ -29,6 +29,9 @@ internal object AiConfigStore {
     const val PREF_AI_CONFIG = "ai_config"
     const val AI_CONFIG_FILE = "ai_config.json"
 
+    /** The file Flutter's shared_preferences plugin writes (see [prefs]). */
+    const val FLUTTER_PREFS_FILE = "FlutterSharedPreferences"
+
     /** Legacy keys, kept for migration + as a fallback for older code paths. */
     const val PREF_GEMINI_KEY = "gemini_api_key"
     const val PREF_GEMINI_MODELS = "gemini_models"
@@ -85,6 +88,7 @@ internal object AiConfigStore {
             .put("preferred", settings.preferredId)
             .put("failover", settings.failoverEnabled)
             .put("maxAttempts", settings.maxAttempts)
+            .put("attemptsPerBackend", settings.attemptsPerBackend)
             .put("cooldownMs", settings.cooldownMs)
             .put("backends", backends)
             .toString()
@@ -107,6 +111,10 @@ internal object AiConfigStore {
                 failoverEnabled = if (root.has("failover")) root.optBoolean("failover", true) else true,
                 maxAttempts = root.optInt("maxAttempts", AiSettings.DEFAULT_MAX_ATTEMPTS),
                 cooldownMs = root.optLong("cooldownMs", AiSettings.DEFAULT_COOLDOWN_MS),
+                attemptsPerBackend = root.optInt(
+                    "attemptsPerBackend",
+                    AiSettings.DEFAULT_ATTEMPTS_PER_BACKEND
+                ),
                 savedAt = root.optLong("savedAt", 0L)
             )
         } catch (t: Throwable) {
@@ -320,27 +328,53 @@ internal object AiConfigStore {
         }
     }
 
+    /**
+     * The SharedPreferences file the Flutter `shared_preferences` plugin
+     * actually writes.
+     *
+     * This is the bug behind "I added a key in the app and the keyboard says
+     * no key": the plugin's legacy API stores everything in
+     * `FlutterSharedPreferences` with a `flutter.` key prefix, NOT in
+     * `<package>_preferences`. Reading the wrong file silently returns the
+     * defaults forever, which looks exactly like a save that never happened.
+     */
     private fun prefs(context: Context): SharedPreferences =
-        context.getSharedPreferences("${context.packageName}_preferences", Context.MODE_PRIVATE)
+        context.getSharedPreferences(FLUTTER_PREFS_FILE, Context.MODE_PRIVATE)
 
+    /**
+     * Last-resort read of the prefs XML when the in-memory copy is stale.
+     *
+     * Both files are checked: the plugin's `FlutterSharedPreferences` (where the
+     * app writes) and the old `<package>_preferences` some earlier builds used.
+     * A value found in either one is valid, so an upgrade never loses a key.
+     */
     private fun prefsFromDisk(context: Context, key: String): String? {
-        return try {
-            val file = File(
-                context.filesDir, "../shared_prefs/${context.packageName}_preferences.xml"
-            )
-            if (!file.exists()) return null
-            Regex("""<string name="${Regex.escape(key)}">([^<]*)</string>""")
-                .find(file.readText())
-                ?.groupValues?.get(1)
-                ?.let {
-                    it.replace("&lt;", "<")
+        val candidates = listOf(
+            FLUTTER_PREFS_FILE,
+            "${context.packageName}_preferences"
+        )
+        for (name in candidates) {
+            val text = try {
+                val file = File(context.filesDir, "../shared_prefs/$name.xml")
+                if (file.exists()) file.readText() else null
+            } catch (t: Throwable) {
+                null
+            } ?: continue
+            for (candidate in listOf("flutter.$key", key)) {
+                val found = Regex("""<string name="${Regex.escape(candidate)}">([^<]*)</string>""")
+                    .find(text)
+                    ?.groupValues?.get(1)
+                if (found != null) {
+                    return found
+                        .replace("&lt;", "<")
                         .replace("&gt;", ">")
                         .replace("&quot;", "\"")
+                        .replace("&apos;", "'")
                         .replace("&amp;", "&")
                 }
-        } catch (t: Throwable) {
-            null
+            }
         }
+        return null
     }
 
     // endregion

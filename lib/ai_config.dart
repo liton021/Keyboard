@@ -134,6 +134,7 @@ class AiConfig {
     this.failoverEnabled = true,
     this.maxAttempts = kAiDefaultMaxAttempts,
     this.cooldownMs = kAiDefaultCooldownMs,
+    this.attemptsPerBackend = kAiDefaultAttemptsPerBackend,
     this.savedAt = 0,
   }) : backends = backends ?? <AiBackend>[];
 
@@ -145,6 +146,10 @@ class AiConfig {
   bool failoverEnabled;
   int maxAttempts;
   int cooldownMs;
+
+  /// How many times ONE AI is tried with the same recording before the chain
+  /// moves on. Two is the default.
+  int attemptsPerBackend;
   int savedAt;
 
   static const int kAiVersion = 2;
@@ -152,6 +157,8 @@ class AiConfig {
   static const int kAiMaxAttemptsLimit = 5;
   static const int kAiDefaultCooldownMs = 120000;
   static const int kAiMinCooldownMs = 15000;
+  static const int kAiDefaultAttemptsPerBackend = 2;
+  static const int kAiMaxAttemptsPerBackendLimit = 3;
   static const String kAiDefaultGeminiModel = 'gemini-3.1-flash-lite';
 
   AiBackend? byId(String id) {
@@ -226,6 +233,7 @@ class AiConfig {
         'preferred': preferredId,
         'failover': failoverEnabled,
         'maxAttempts': maxAttempts,
+        'attemptsPerBackend': attemptsPerBackend,
         'cooldownMs': cooldownMs,
         'backends': backends.map((b) => b.toMap()).toList(),
       };
@@ -256,6 +264,9 @@ class AiConfig {
         failoverEnabled: root['failover'] != false,
         maxAttempts: (root['maxAttempts'] as num?)?.toInt() ?? kAiDefaultMaxAttempts,
         cooldownMs: (root['cooldownMs'] as num?)?.toInt() ?? kAiDefaultCooldownMs,
+        attemptsPerBackend:
+            (root['attemptsPerBackend'] as num?)?.toInt() ??
+                kAiDefaultAttemptsPerBackend,
         savedAt: (root['savedAt'] as num?)?.toInt() ?? 0,
       );
       config.normalize();
@@ -281,6 +292,10 @@ class AiConfig {
     if (maxAttempts > kAiMaxAttemptsLimit) maxAttempts = kAiMaxAttemptsLimit;
     if (cooldownMs < kAiMinCooldownMs) cooldownMs = kAiMinCooldownMs;
     if (cooldownMs > 3600000) cooldownMs = 3600000;
+    if (attemptsPerBackend < 1) attemptsPerBackend = 1;
+    if (attemptsPerBackend > kAiMaxAttemptsPerBackendLimit) {
+      attemptsPerBackend = kAiMaxAttemptsPerBackendLimit;
+    }
   }
 
   /// The app's "default key" field fills blank keys, and rotates the AIs that

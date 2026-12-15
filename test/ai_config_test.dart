@@ -48,12 +48,16 @@ void main() {
         preferredId: AiConfig.uniqueId(kAiKindGemini, 'gemini-3.1-flash-lite'),
         failoverEnabled: false,
         maxAttempts: 2,
+        attemptsPerBackend: 3,
         cooldownMs: 600000,
       );
       final decoded = AiConfig.decode(config.encode(nowMs: now))!;
       expect(decoded.savedAt, now);
       expect(decoded.failoverEnabled, isFalse);
       expect(decoded.maxAttempts, 2);
+      // the per-AI retry count travels with the document, so the keyboard
+      // retries the same number of times the app shows
+      expect(decoded.attemptsPerBackend, 3);
       expect(decoded.cooldownMs, 600000);
       expect(decoded.preferredId, config.preferredId);
       expect(decoded.backends.length, 2);
@@ -95,12 +99,24 @@ void main() {
       final config = AiConfig(
         backends: [dupe, entry('a-model'), AiBackend(id: '', model: 'x')],
         maxAttempts: 99,
+        attemptsPerBackend: 99,
         cooldownMs: 1,
       )..normalize();
       expect(config.backends.length, 1);
       expect(config.maxAttempts, AiConfig.kAiMaxAttemptsLimit);
+      expect(config.attemptsPerBackend, AiConfig.kAiMaxAttemptsPerBackendLimit);
       expect(config.cooldownMs, AiConfig.kAiMinCooldownMs);
       expect(config.preferredId, dupe.id);
+    });
+
+    test('the shipped default is two tries per AI, never zero', () {
+      expect(AiConfig.kAiDefaultAttemptsPerBackend, 2);
+      expect(AiConfig().attemptsPerBackend, 2);
+      final zero = AiConfig(attemptsPerBackend: 0)..normalize();
+      expect(zero.attemptsPerBackend, 1);
+      // a document written by an older build has no such field: it defaults
+      final legacy = AiConfig.decode('{"backends":[{"id":"a","model":"m","key":"k"}]}')!;
+      expect(legacy.attemptsPerBackend, AiConfig.kAiDefaultAttemptsPerBackend);
     });
   });
 

@@ -163,6 +163,12 @@ internal data class AiSettings(
     val failoverEnabled: Boolean = true,
     val maxAttempts: Int = DEFAULT_MAX_ATTEMPTS,
     val cooldownMs: Long = DEFAULT_COOLDOWN_MS,
+    /**
+     * How many times ONE AI is tried for the same recording before the chain
+     * moves on. Two is the shipped default: a transient blip usually clears on
+     * the second try, while a genuinely broken AI is left after two strikes.
+     */
+    val attemptsPerBackend: Int = DEFAULT_ATTEMPTS_PER_BACKEND,
     /** Millis of the last write — wins the file-vs-prefs staleness contest. */
     val savedAt: Long = 0L
 ) {
@@ -184,7 +190,8 @@ internal data class AiSettings(
             backends = list,
             preferredId = live,
             maxAttempts = maxAttempts.coerceIn(1, MAX_ATTEMPTS_LIMIT),
-            cooldownMs = cooldownMs.coerceIn(MIN_COOLDOWN_MS, AiErrorKind.MAX_PARK_MS)
+            cooldownMs = cooldownMs.coerceIn(MIN_COOLDOWN_MS, AiErrorKind.MAX_PARK_MS),
+            attemptsPerBackend = attemptsPerBackend.coerceIn(1, MAX_ATTEMPTS_PER_BACKEND_LIMIT)
         )
     }
 
@@ -194,6 +201,10 @@ internal data class AiSettings(
         const val DEFAULT_COOLDOWN_MS = 120_000L
         const val MIN_COOLDOWN_MS = 15_000L
         const val DEFAULT_GEMINI_MODEL = "gemini-3.1-flash-lite"
+
+        /** Two tries per AI: one retry is enough for a blip. */
+        const val DEFAULT_ATTEMPTS_PER_BACKEND = 2
+        const val MAX_ATTEMPTS_PER_BACKEND_LIMIT = 3
 
         val EMPTY = AiSettings()
     }

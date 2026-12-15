@@ -26,7 +26,11 @@ import android.widget.Toast
  * Being native and living in the SAME package (and process) as the IME, what
  * is saved here is exactly what the keyboard reads — no Flutter bridge in
  * between. Everything goes through [AiConfigStore], which mirrors the same
- * document into preferences for the Flutter app.
+ * document into Flutter's preferences for the app.
+ *
+ * The layout follows the app's design language: one flat surface, hairline
+ * rules, text buttons, and a single filled action. Nothing is a floating card
+ * inside another card.
  */
 class AiSettingsActivity : Activity() {
 
@@ -43,58 +47,59 @@ class AiSettingsActivity : Activity() {
     private lateinit var listContainer: LinearLayout
     private lateinit var failoverCheck: CheckBox
     private lateinit var attemptsButton: Button
+    private lateinit var retriesButton: Button
     private lateinit var cooldownButton: Button
     private lateinit var statusText: TextView
     private lateinit var testAllButton: Button
     private var newKind = AiKind.GEMINI
 
     private var dark = false
-    private val fgColor get() = if (dark) Palette.dark.keyText else Palette.light.keyText
-    private val subColor get() = if (dark) Palette.dark.superColor else Palette.light.superColor
-    private val cardColor get() = if (dark) Palette.dark.key else Palette.light.key
+    private val palette get() = if (dark) Palette.dark else Palette.light
+    private val fgColor get() = palette.keyText
+    private val subColor get() = palette.superColor
+    private val cardColor get() = palette.key
 
     /** One AI in the chain, with the widgets that render it. */
     private inner class Row(var backend: AiBackend) {
         val title = TextView(this@AiSettingsActivity)
         val detail = TextView(this@AiSettingsActivity)
         val health = TextView(this@AiSettingsActivity)
-        val star = Button(this@AiSettingsActivity).apply { text = "★" }
-        val up = Button(this@AiSettingsActivity).apply { text = "↑" }
+        val star = Button(this@AiSettingsActivity).apply { text = "First" }
+        val up = Button(this@AiSettingsActivity).apply { text = "Up" }
         val test = Button(this@AiSettingsActivity).apply { text = "Test" }
-        val remove = Button(this@AiSettingsActivity).apply { text = "×" }
+        val remove = Button(this@AiSettingsActivity).apply { text = "Remove" }
         var busy = false
 
         fun render() {
             val isPreferred = backend.id == settings.preferredId
             title.text = buildString {
                 append(backend.displayName)
-                if (isPreferred) append("  ★ first")
-                if (!backend.enabled) append("   · off")
+                if (!backend.enabled) append("  · skipped")
             }
-            title.typeface = Typeface.DEFAULT_BOLD
-            title.textSize = 14f
+            title.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            title.textSize = 15f
             title.setTextColor(if (backend.enabled) fgColor else subColor)
             detail.text = "${backend.kind.label} · ${backend.model}"
-            detail.textSize = 12f
+            detail.textSize = 12.5f
             detail.setTextColor(subColor)
             val parked = backend.parkRemainingMs(System.currentTimeMillis())
             health.text = when {
                 parked > 0 ->
-                    "Skipped for ${fmtShort(parked)} · ${readable(backend.lastErrorKind)}"
+                    "Cooling down ${fmtShort(parked)} · ${readable(backend.lastErrorKind)}"
                 backend.lastError.isNotBlank() && backend.failures > 0 ->
                     "${backend.failures}× ${readable(backend.lastErrorKind)} — ${backend.lastError.take(80)}"
                 else -> backend.healthLine
             }
-            health.textSize = 12f
+            health.textSize = 12.5f
             health.setTextColor(
                 when {
-                    parked > 0 -> WARN
-                    backend.failures > 0 -> BAD
-                    backend.lastSuccessAt > 0L -> GOOD
+                    parked > 0 -> palette.warn
+                    backend.failures > 0 -> palette.bad
+                    backend.lastSuccessAt > 0L -> palette.good
                     else -> subColor
                 }
             )
-            star.text = if (isPreferred) "★ first" else "make first"
+            star.text = if (isPreferred) "★ First" else "Make first"
             up.visibility = if (rows.indexOf(this) > 0) View.VISIBLE else View.INVISIBLE
         }
 
@@ -117,65 +122,57 @@ class AiSettingsActivity : Activity() {
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(if (dark) Palette.dark.background else Palette.light.background)
-            setPadding(dp(20), dp(22), dp(20), dp(20))
+            setBackgroundColor(palette.background)
+            setPadding(dp(20), dp(20), dp(20), dp(28))
         }
 
         root.addView(
             TextView(this).apply {
-                text = "Voice input — AI models"
-                textSize = 20f
-                typeface = Typeface.DEFAULT_BOLD
+                text = "Voice input"
+                textSize = 24f
+                typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
                 setTextColor(fgColor)
             }
         )
-        root.addView(spaced(6))
-        root.addView(
-            TextView(this).apply {
-                text = "Add more than one AI and the keyboard switches on its own: if a " +
-                    "model errors out, the next one answers the same message, and the one " +
-                    "that worked is asked first from then on. Keys stay on this device and " +
-                    "are sent to the provider only while you dictate."
-                textSize = 12.5f
-                setTextColor(subColor)
-            }
-        )
-        root.addView(spaced(16))
-
-        root.addView(label("Default API key (for AIs with no key of their own)", fgColor))
-        keyEdit = editText(hintForKey())
-        keyEdit.setText(loadedDefaultKey)
-        root.addView(keyEdit)
-        root.addView(spaced(18))
-
-        root.addView(label("The chain — tried top to bottom", fgColor))
-        listContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        root.addView(listContainer)
         root.addView(spaced(4))
         root.addView(
-            Button(this).apply {
-                text = "Reset health (un-park all)"
-                isAllCaps = false
-                textSize = 12f
+            TextView(this).apply {
+                text = "Add more than one AI and the keyboard switches on its own: " +
+                    "an error is retried on the same AI, then the recording moves down " +
+                    "the chain. Whoever works is asked first next time."
+                textSize = 13f
                 setTextColor(subColor)
-                setOnClickListener {
-                    // Memory only, like every other edit here: Save applies it.
-                    settings = AiFailover.clearHealth(currentSettings())
-                    rows.forEach { row ->
-                        row.backend = settings.backend(row.backend.id) ?: row.backend
-                    }
-                    rows.forEach { it.render() }
-                    showStatus("Health cleared — press Save to apply")
-                }
+                setLineSpacing(0f, 1.3f)
             }
         )
-        root.addView(spaced(14))
+        root.addView(spaced(20))
 
-        root.addView(label("Add an AI", fgColor))
+        // ---- chain ----------------------------------------------------------
+        root.addView(label("The chain"))
+        listContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        root.addView(listContainer)
+        root.addView(spaced(10))
+        root.addView(
+            textButton("Reset health — retry cooling AIs") {
+                settings = AiFailover.clearHealth(currentSettings())
+                rows.forEach { row ->
+                    row.backend = settings.backend(row.backend.id) ?: row.backend
+                }
+                rows.forEach { it.render() }
+                showStatus("Health cleared — press Save to apply")
+            }
+        )
+        root.addView(spaced(22))
+
+        // ---- add ------------------------------------------------------------
+        root.addView(label("Add an AI"))
+        root.addView(spaced(8))
         kindButton = Button(this).apply {
             isAllCaps = false
-            textSize = 12f
+            textSize = 13f
             text = newKind.label
+            setTextColor(fgColor)
+            setBackgroundColor(cardColor)
             setOnClickListener {
                 newKind = if (newKind == AiKind.GEMINI) AiKind.OPENAI_COMPATIBLE else AiKind.GEMINI
                 text = newKind.label
@@ -186,32 +183,61 @@ class AiSettingsActivity : Activity() {
         }
         modelEdit = editText(modelHint())
         root.addView(rowOf(kindButton to 1f, modelEdit to 2f))
-        addKeyEdit = editText("API key (blank = default key)")
-        baseUrlEdit = editText("base URL (optional)")
+        root.addView(spaced(8))
+        addKeyEdit = secretEditText("API key (blank = default key)")
         root.addView(addKeyEdit)
-        root.addView(spaced(6))
+        root.addView(spaced(8))
+        baseUrlEdit = editText("Base URL (optional)")
         root.addView(baseUrlEdit)
-        root.addView(spaced(6))
+        root.addView(spaced(10))
         root.addView(
-            Button(this).apply {
-                text = "+ Add to the chain"
-                isAllCaps = false
-                setOnClickListener { addBackend() }
+            secondaryButton("+ Add to the chain") { addBackend() }
+        )
+        root.addView(spaced(22))
+
+        // ---- default key ----------------------------------------------------
+        root.addView(label("Default API key"))
+        root.addView(spaced(2))
+        root.addView(
+            TextView(this).apply {
+                text = "Used by AIs whose own key is blank, and by AIs still " +
+                    "holding the previous default."
+                textSize = 12.5f
+                setTextColor(subColor)
             }
         )
-        root.addView(spaced(16))
+        root.addView(spaced(6))
+        keyEdit = secretEditText(hintForKey())
+        keyEdit.setText(loadedDefaultKey)
+        root.addView(keyEdit)
+        root.addView(spaced(22))
 
-        root.addView(label("If one fails", fgColor))
+        // ---- failover -------------------------------------------------------
+        root.addView(label("When an AI fails"))
         failoverCheck = CheckBox(this).apply {
             text = "Switch to the next AI automatically"
-            textSize = 13f
+            textSize = 13.5f
             setTextColor(fgColor)
             isChecked = settings.failoverEnabled
         }
         root.addView(failoverCheck)
+        root.addView(spaced(4))
+        root.addView(
+            TextView(this).apply {
+                text = "An error is retried on the same AI, then the recording " +
+                    "moves down the chain. If the last AI fails too, the message " +
+                    "is not sent."
+                textSize = 12.5f
+                setTextColor(subColor)
+                setLineSpacing(0f, 1.25f)
+            }
+        )
+        root.addView(spaced(10))
         attemptsButton = Button(this).apply {
             isAllCaps = false
-            textSize = 12f
+            textSize = 12.5f
+            setTextColor(fgColor)
+            setBackgroundColor(cardColor)
             setOnClickListener {
                 settings = settings.copy(
                     maxAttempts = (settings.maxAttempts % AiSettings.MAX_ATTEMPTS_LIMIT) + 1
@@ -219,9 +245,23 @@ class AiSettingsActivity : Activity() {
                 syncHeader()
             }
         }
+        retriesButton = Button(this).apply {
+            isAllCaps = false
+            textSize = 12.5f
+            setTextColor(fgColor)
+            setBackgroundColor(cardColor)
+            setOnClickListener {
+                settings = settings.copy(
+                    attemptsPerBackend = (settings.attemptsPerBackend % AiSettings.MAX_ATTEMPTS_PER_BACKEND_LIMIT) + 1
+                )
+                syncHeader()
+            }
+        }
         cooldownButton = Button(this).apply {
             isAllCaps = false
-            textSize = 12f
+            textSize = 12.5f
+            setTextColor(fgColor)
+            setBackgroundColor(cardColor)
             setOnClickListener {
                 val at = COOLDOWNS.indexOfFirst { it == settings.cooldownMs }
                 settings = settings.copy(
@@ -230,11 +270,17 @@ class AiSettingsActivity : Activity() {
                 syncHeader()
             }
         }
-        root.addView(rowOf(attemptsButton to 1f, cooldownButton to 1f))
-        root.addView(spaced(10))
+        // Captions above the controls: "2× per AI" alone does not say what it
+        // counts, and the three buttons in a row looked like one control.
+        root.addView(captioned("Tries per AI", "Tap to change", retriesButton))
+        root.addView(spaced(6))
+        root.addView(captioned("AIs to try at most", "Tap to change", attemptsButton))
+        root.addView(spaced(6))
+        root.addView(captioned("Cool down a failing AI", "Tap to change", cooldownButton))
+        root.addView(spaced(20))
 
         statusText = TextView(this).apply {
-            textSize = 12f
+            textSize = 12.5f
             setTextColor(subColor)
             visibility = View.GONE
         }
@@ -244,11 +290,17 @@ class AiSettingsActivity : Activity() {
         testAllButton = Button(this).apply {
             text = "Test all"
             isAllCaps = false
+            textSize = 14f
+            setTextColor(fgColor)
+            setBackgroundColor(cardColor)
             setOnClickListener { testAll() }
         }
         val saveButton = Button(this).apply {
             text = "Save"
             isAllCaps = false
+            textSize = 14f
+            setTextColor(palette.onAccent)
+            setBackgroundColor(palette.accent)
             setOnClickListener { save() }
         }
         root.addView(rowOf(testAllButton to 1f, saveButton to 1f))
@@ -282,36 +334,50 @@ class AiSettingsActivity : Activity() {
         if (rows.isEmpty()) {
             listContainer.addView(
                 TextView(this).apply {
-                    text = "Nothing in the chain yet — add one below. An AI that fails is " +
-                        "skipped for a while, so the next message goes straight to a " +
-                        "working one."
-                    textSize = 12f
+                    text = "Nothing in the chain yet — add one below. An AI that " +
+                        "fails is skipped for a while, so the next message goes " +
+                        "straight to a working one."
+                    textSize = 12.5f
                     setTextColor(subColor)
                 }
             )
             return
         }
-        rows.forEach { row -> listContainer.addView(buildRowView(row)) }
+        rows.forEachIndexed { index, row ->
+            if (index > 0) {
+                listContainer.addView(
+                    View(this).apply {
+                        setBackgroundColor(palette.toolbarLine)
+                        layoutParams = LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.MATCH_PARENT, dp(1)
+                        )
+                    }
+                )
+            }
+            listContainer.addView(buildRowView(row))
+        }
         rows.forEach { it.render() }
     }
 
     private fun buildRowView(row: Row): View {
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(cardColor)
-            setPadding(dp(10), dp(8), dp(10), dp(4))
+            setPadding(0, dp(12), 0, dp(8))
         }
         container.addView(row.title, fillWidth())
         container.addView(row.detail, fillWidth())
         container.addView(row.health, fillWidth())
+        container.addView(spaced(4))
         val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         listOf(row.star, row.up, row.test, row.remove).forEach { b ->
             b.isAllCaps = false
-            b.textSize = 11f
-            b.setPadding(dp(4), 0, dp(4), 0)
+            b.textSize = 11.5f
+            b.setTextColor(subColor)
+            b.setBackgroundColor(0x00000000)
+            b.setPadding(dp(2), 0, dp(2), 0)
             b.minWidth = 0
             b.minimumWidth = 0
-            buttons.addView(b, LinearLayout.LayoutParams(0, dp(38), 1f))
+            buttons.addView(b, LinearLayout.LayoutParams(0, dp(36), 1f))
         }
         row.star.setOnClickListener {
             settings = settings.copy(preferredId = row.backend.id)
@@ -378,8 +444,9 @@ class AiSettingsActivity : Activity() {
     }
 
     private fun syncHeader() {
-        attemptsButton.text = "Try up to ${settings.maxAttempts} AIs"
-        cooldownButton.text = "Cool down ${fmtShort(settings.cooldownMs)}"
+        attemptsButton.text = "Try ${settings.maxAttempts} AIs"
+        retriesButton.text = "${settings.attemptsPerBackend}× per AI"
+        cooldownButton.text = "Wait ${fmtShort(settings.cooldownMs)}"
     }
 
     /**
@@ -533,6 +600,47 @@ class AiSettingsActivity : Activity() {
         this.hint = hint
         maxLines = 1
         inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        setBackgroundColor(cardColor)
+        setPadding(dp(12), dp(10), dp(12), dp(10))
+    }
+
+    /**
+     * An API key field: masked, and with suggestions/autocorrect off so the
+     * keyboard's own dictionary never learns or rewrites a secret.
+     */
+    private fun secretEditText(hint: String): EditText = editText(hint).apply {
+        inputType = InputType.TYPE_CLASS_TEXT or
+            InputType.TYPE_TEXT_VARIATION_PASSWORD or
+            InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        typeface = Typeface.MONOSPACE
+    }
+
+    /** A caption above one tap-to-change control, so the value has a label. */
+    private fun captioned(title: String, hint: String, control: Button): LinearLayout {
+        val line = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        line.addView(
+            TextView(this).apply {
+                text = title
+                textSize = 13.5f
+                setTextColor(fgColor)
+            }
+        )
+        line.addView(
+            TextView(this).apply {
+                text = hint
+                textSize = 11.5f
+                setTextColor(subColor)
+            }
+        )
+        line.addView(
+            control,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(42)
+            )
+        )
+        return line
     }
 
     private fun fillWidth(): LinearLayout.LayoutParams = LinearLayout.LayoutParams(
@@ -554,6 +662,26 @@ class AiSettingsActivity : Activity() {
         return line
     }
 
+    private fun secondaryButton(text: String, onClick: () -> Unit): Button =
+        Button(this).apply {
+            this.text = text
+            isAllCaps = false
+            textSize = 13.5f
+            setTextColor(fgColor)
+            setBackgroundColor(cardColor)
+            setOnClickListener { onClick() }
+        }
+
+    private fun textButton(text: String, onClick: () -> Unit): Button =
+        Button(this).apply {
+            this.text = text
+            isAllCaps = false
+            textSize = 12.5f
+            setTextColor(subColor)
+            setBackgroundColor(0x00000000)
+            setOnClickListener { onClick() }
+        }
+
     private fun fmtShort(ms: Long): String {
         val seconds = ms / 1000
         return when {
@@ -569,10 +697,10 @@ class AiSettingsActivity : Activity() {
         layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(heightDp))
     }
 
-    private fun label(text: String, color: Int): TextView = TextView(this).apply {
+    private fun label(text: String, color: Int = fgColor): TextView = TextView(this).apply {
         this.text = text
-        textSize = 13f
-        typeface = Typeface.DEFAULT_BOLD
+        textSize = 15f
+        typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
         setTextColor(color)
     }
 
@@ -583,8 +711,5 @@ class AiSettingsActivity : Activity() {
     companion object {
         private const val TAG = "OneLitonIME"
         private val COOLDOWNS = longArrayOf(30_000L, 120_000L, 600_000L, 1_800_000L)
-        private val GOOD = 0xFF66BB6A.toInt()
-        private val BAD = 0xFFE57373.toInt()
-        private val WARN = 0xFFFFB74D.toInt()
     }
 }
