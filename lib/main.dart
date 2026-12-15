@@ -1459,6 +1459,9 @@ class _NumberChoice extends StatelessWidget {
           children: [
             for (var n = 1; n <= max; n++)
               ChoiceChip(
+                // Keyed by label so a test (and the semantics tree) can point
+                // at "the 3 in the tries-per-AI row", not just "a 3".
+                key: ValueKey('$label-$n'),
                 label: Text('$n'),
                 selected: value == n,
                 onSelected: (_) => onChanged(n),

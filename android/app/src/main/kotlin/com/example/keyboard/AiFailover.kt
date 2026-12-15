@@ -20,8 +20,17 @@ internal object AiFailover {
         val succeeded: Boolean get() = backend != null
         val tried: Int get() = attempts.size
         val failures: List<AiAttempt> get() = attempts.filterNot { it.succeeded }
-        /** True when a later backend had to take over. */
-        val usedFallback: Boolean get() = succeeded && attempts.size > 1
+
+        /**
+         * True only when a DIFFERENT AI had to take over. A retry that succeeds
+         * on the same AI is not a fallback: the user asked the AI they wanted
+         * and it answered, so nothing should say "switched".
+         */
+        val usedFallback: Boolean
+            get() {
+                val winner = backend ?: return false
+                return attempts.firstOrNull()?.backendId != winner.id
+            }
     }
 
     // region Ordering
@@ -248,7 +257,10 @@ internal object AiFailover {
     fun fallbackNote(result: RunResult): String? {
         if (!result.usedFallback) return null
         val winner = result.backend ?: return null
+        // Only AIs that were actually abandoned are named; the winner's own
+        // earlier retries are not a "failure" the user needs to see.
         val failed = result.failures
+            .filter { it.backendId != winner.id }
             .groupBy { it.backendId }
             .values
             .joinToString(", ") { tries ->

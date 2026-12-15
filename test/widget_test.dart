@@ -216,14 +216,9 @@ void main() {
     await openAiCard(tester);
 
     expect(find.text('Tries per AI'), findsOneWidget);
-    // The chips sit under their own label: tap "3" inside the tries-per-AI row.
-    final triesRow = find.ancestor(
-      of: find.text('Tries per AI'),
-      matching: find.byType(Column),
-    ).first;
-    await tester.tap(
-      find.descendant(of: triesRow, matching: find.text('3')).first,
-    );
+    // The chips are keyed by label, so "the 3 in the tries-per-AI row" is a
+    // single unambiguous target even though maxAttempts also has a chip 3.
+    await tester.tap(find.byKey(const ValueKey('Tries per AI-3')));
     await tester.pumpAndSettle();
 
     expect(AiConfig.decode(saved.last)!.attemptsPerBackend, 3);

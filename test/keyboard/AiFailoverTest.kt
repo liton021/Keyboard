@@ -127,6 +127,27 @@ fun main() {
         check(AiFailover.fallbackNote(result) == null)
     }
 
+    test("a fallback note names only the abandoned AIs, not the winner's retries") {
+        val cfg = config("a-model", "b-model")
+        var bTries = 0
+        val result = AiFailover.run(
+            AiFailover.plan(cfg, now, true),
+            attemptsPerBackend = 2
+        ) { b ->
+            if (b.model == "a-model") {
+                AiOutcome.Failure(AiErrorKind.NETWORK, "down", 1L)
+            } else {
+                bTries++
+                if (bTries == 1) AiOutcome.Failure(AiErrorKind.NETWORK, "down", 1L)
+                else AiOutcome.Success("ok", 1L)
+            }
+        }
+        check(result.usedFallback)
+        check(result.backend?.model == "b-model")
+        // a-model failed twice and is named once, with its try count
+        check(AiFailover.fallbackNote(result) == "Switched to b-model ✓ (a-model ×2 failed)")
+    }
+
     test("the last AI failing twice discards the message instead of sending it") {
         val cfg = config("a-model", "b-model")
         val calls = mutableListOf<String>()
