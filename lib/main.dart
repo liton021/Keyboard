@@ -524,10 +524,7 @@ class _SettingsScreenState extends State<SettingsScreen>
             const SizedBox(height: 28),
             _SectionLabel(
               title: 'Voice input',
-              trailing: Text(
-                _ai.statusLine(now),
-                style: theme.textTheme.labelSmall,
-              ),
+              status: _ai.statusLine(now),
             ),
             const SizedBox(height: 10),
             _AiSection(
@@ -629,32 +626,78 @@ class _Masthead extends StatelessWidget {
 }
 
 // ---------------------------------------------------------------------------
+// Panel
+// ---------------------------------------------------------------------------
+
+/// A flat panel: one hairline-outlined surface.
+///
+/// It is a [Material], not a decorated [Container], on purpose. `ListTile`,
+/// `SwitchListTile` and `ExpansionTile` paint their ink on the nearest Material
+/// ancestor; a `BoxDecoration` in between swallows it, which Flutter flags as
+/// "ListTile background color or ink splashes may be invisible". A Material
+/// with a shape gives the same look AND working ripples.
+class _Panel extends StatelessWidget {
+  const _Panel({
+    required this.child,
+    this.padding = EdgeInsets.zero,
+  });
+
+  final Widget child;
+  final EdgeInsetsGeometry padding;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Material(
+      color: scheme.surface,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppTokens.radiusCard),
+        side: BorderSide(color: scheme.outlineVariant),
+      ),
+      child: Padding(padding: padding, child: child),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Section label
 // ---------------------------------------------------------------------------
 
 class _SectionLabel extends StatelessWidget {
-  const _SectionLabel({required this.title, this.trailing});
+  const _SectionLabel({required this.title, this.status});
 
   final String title;
-  final Widget? trailing;
+
+  /// The state line ("1 of 2 AIs ✓ · auto-switch"). It sits on its own line:
+  /// beside the title it wraps to four lines on a 360dp phone.
+  final String? status;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Padding(
       padding: const EdgeInsets.only(left: 2, right: 2),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Expanded(
-            child: Text(
-              title,
-              style: theme.textTheme.titleSmall?.copyWith(
-                fontSize: 15,
-                fontWeight: FontWeight.w600,
-              ),
+          Text(
+            title,
+            style: theme.textTheme.titleSmall?.copyWith(
+              fontSize: 15,
+              fontWeight: FontWeight.w600,
             ),
           ),
-          if (trailing != null) trailing!,
+          if (status != null) ...[
+            const SizedBox(height: 2),
+            Text(
+              status!,
+              style: theme.textTheme.bodySmall,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ],
         ],
       ),
     );
@@ -679,18 +722,12 @@ class _KeyboardStatusCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
     final brightness = theme.brightness;
     final state = enabled ? AppState.good : AppState.warn;
     final accent = AppTokens.state(brightness, state);
     final accentBg = AppTokens.stateSoft(brightness, state);
 
-    return Container(
-      decoration: BoxDecoration(
-        color: scheme.surface,
-        borderRadius: BorderRadius.circular(AppTokens.radiusCard),
-        border: Border.all(color: scheme.outlineVariant),
-      ),
+    return _Panel(
       padding: const EdgeInsets.all(18),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -827,12 +864,7 @@ class _AiSection extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         // --- chain list -----------------------------------------------------
-        Container(
-          decoration: BoxDecoration(
-            color: scheme.surface,
-            borderRadius: BorderRadius.circular(AppTokens.radiusCard),
-            border: Border.all(color: scheme.outlineVariant),
-          ),
+        _Panel(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -899,9 +931,6 @@ class _AiSection extends StatelessWidget {
                     rank: i + 1,
                     backend: backends[i],
                     isPreferred: backends[i].id == config.preferredId,
-                    isReady: backends[i].isConfigured &&
-                        !backends[i].isParked(now) &&
-                        backends[i].acceptsAudio,
                     busy: busy.contains(backends[i].id),
                     parkRemainingMs: backends[i].parkRemainingMs(now),
                     canMoveUp: i > 0,
@@ -960,12 +989,7 @@ class _AiSection extends StatelessWidget {
         const SizedBox(height: 12),
 
         // --- default key ----------------------------------------------------
-        Container(
-          decoration: BoxDecoration(
-            color: scheme.surface,
-            borderRadius: BorderRadius.circular(AppTokens.radiusCard),
-            border: Border.all(color: scheme.outlineVariant),
-          ),
+        _Panel(
           padding: const EdgeInsets.all(16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1035,7 +1059,6 @@ class _AiRow extends StatelessWidget {
     required this.rank,
     required this.backend,
     required this.isPreferred,
-    required this.isReady,
     required this.busy,
     required this.parkRemainingMs,
     required this.canMoveUp,
@@ -1052,7 +1075,6 @@ class _AiRow extends StatelessWidget {
   final int rank;
   final AiBackend backend;
   final bool isPreferred;
-  final bool isReady;
   final bool busy;
   final int parkRemainingMs;
   final bool canMoveUp;
@@ -1342,14 +1364,8 @@ class _FailoverCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
 
-    return Container(
-      decoration: BoxDecoration(
-        color: scheme.surface,
-        borderRadius: BorderRadius.circular(AppTokens.radiusCard),
-        border: Border.all(color: scheme.outlineVariant),
-      ),
+    return _Panel(
       padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1747,14 +1763,8 @@ class _PreferencesCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context);
-    final scheme = t.colorScheme;
 
-    return Container(
-      decoration: BoxDecoration(
-        color: scheme.surface,
-        borderRadius: BorderRadius.circular(AppTokens.radiusCard),
-        border: Border.all(color: scheme.outlineVariant),
-      ),
+    return _Panel(
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1868,14 +1878,8 @@ class _HowItWorks extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
 
-    return Container(
-      decoration: BoxDecoration(
-        color: scheme.surface,
-        borderRadius: BorderRadius.circular(AppTokens.radiusCard),
-        border: Border.all(color: scheme.outlineVariant),
-      ),
+    return _Panel(
       child: Theme(
         data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
         child: ExpansionTile(
