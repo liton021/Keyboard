@@ -1174,7 +1174,7 @@ class _AiRow extends StatelessWidget {
             PopupMenuButton<String>(
               tooltip: 'Options',
               iconSize: 18,
-              visualDensity: VisualDensity.compact,
+              padding: EdgeInsets.zero,
               onSelected: (value) {
                 switch (value) {
                   case 'first':

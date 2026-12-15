@@ -79,7 +79,8 @@ class AppTokens {
   /// The matching badge background for [state].
   static Color stateSoft(Brightness brightness, AppState state) {
     if (brightness == Brightness.dark) {
-      return state(brightness, state).withValues(alpha: 0.16);
+      // `state` shadows the function name above, so qualify it explicitly.
+      return AppTokens.state(brightness, state).withValues(alpha: 0.16);
     }
     return switch (state) {
       AppState.good => goodSoft,
