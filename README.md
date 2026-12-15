@@ -22,7 +22,7 @@ app is the settings/launcher UI; the keyboard itself is a native Kotlin
 │  └────────────┬─────────────┘         ┌──────────────┐ │
 │               │ SharedPreferences     │ Keyboard-    │ │
 │               ▼                       │ Service (IME)│ │
-│      <package>_preferences  ◄──reads──│  QWERTY grid │ │
+│   FlutterSharedPreferences ◄──reads───│  QWERTY grid │ │
 │                                       │  Input-      │ │
 │                                       │  Connection  │ │
 │                                       └──────┬───────┘ │
@@ -46,17 +46,21 @@ app is the settings/launcher UI; the keyboard itself is a native Kotlin
   early; tap `×` to cancel) → your own API key transcribes it → the text is
   typed into the field. The model detects the spoken language.
 - **Multi-AI failover**: keep a *chain* of AIs (any mix of Google Gemini and
-  OpenAI-compatible endpoints). If one errors out mid-dictation, the **same
-  recording** is sent to the next one in the chain, so the message still lands.
-  The toolbar shows which AI is answering (`Transcribing… AI 2/3 · gpt-4o-mini`,
-  amber while a backup is on) and, after a handover, `Switched to X ✓ (Y failed)`.
+  OpenAI-compatible endpoints). Each AI is tried **twice** with the **same
+  recording** before the chain moves on, so a one-off blip does not cost the
+  message; if the last AI is out of tries too, the message is discarded rather
+  than sent half-transcribed. The toolbar shows which AI is answering
+  (`Transcribing… AI 2/3 · gpt-4o-mini`, `Retrying AI 2/3 · … (try 2/2)`, amber
+  while a retry or backup is on) and, after a handover,
+  `Switched to X ✓ (Y failed)`.
   The AI that answered becomes the one asked *first* from then on, so the switch
   is remembered instead of re-failing on every message; a failing AI is parked
   for a cool-down (exponential, capped at 1 h) and rejoins when it is over.
+  Retries of one AI count as a single strike, so the cool-down is not doubled.
 - **AI manager** in the app and on the keyboard: add / edit / remove AIs, set
   which one is asked first, reorder the chain, switch one off, "Test" or
-  "Test all", and tune the failover rules (on/off, at most N tries, cool-down).
-  Grant the microphone permission here too.
+  "Test all", and tune the failover rules (on/off, tries per AI, how many AIs to
+  try, cool-down). Grant the microphone permission here too.
 - **Set the keys from the keyboard**: tap the **gear** on the toolbar (or hold
   the mic) → the native AI screen, with the chain, Test and Save. It saves into
   a plain file inside the keyboard's own package that the mic reads directly —
@@ -70,8 +74,8 @@ app is the settings/launcher UI; the keyboard itself is a native Kotlin
   a symbol-page digit for `০–৯`; hold `।` for an English full stop.
 - Toggle shift (long-press toggles caps lock); key labels switch between
   lowercase and uppercase immediately. English auto-capitalizes after `. ! ?`.
-- Rectangular keys with small 6dp corners, even gutters, a centered home row,
-  and accent-colored shift / return states
+- Rectangular keys with soft 13/15 dp corners, 6 dp gutters, a centered home
+  row, a full-pill spacebar, and a jade accent on shift / return
 - Backspace with long-press auto-repeat; composing Bangla deletes one phonetic
   keystroke. Committed non-sensitive text uses Android's Unicode character
   boundaries; password/PIN deletion does not read preceding characters.
@@ -272,30 +276,39 @@ and the Flutter app all read and write that same document:
 | `backends[]` | each AI the user added: `id`, `name`, `kind` (`gemini` / `openai_compatible`), `model`, `key`, `baseUrl`, `acceptsAudio`, `enabled` |
 | `backends[].failures/parkedUntil/lastError…` | health, written by the keyboard after every message |
 | `preferred` | the AI that answered last — asked first from now on |
-| `failover` / `maxAttempts` / `cooldownMs` | auto-switch on/off, chain length, cool-down base |
+| `failover` / `maxAttempts` / `attemptsPerBackend` / `cooldownMs` | auto-switch on/off, how many AIs to try, tries per AI (default 2, max 3), cool-down base |
 | `savedAt` | the file-vs-prefs staleness contest: the newest write wins |
 
 Where it lives: `ai_config.json` in the keyboard's `filesDir` (written by the
-native screen — synchronous, no caching) **and** the `ai_config` preference
-(written by Flutter; the plugin stores it as `flutter.ai_config`, which the IME
-tries both ways). The v1/v2 keys (`gemini_api_key`, `gemini_models`,
-`gemini_keys.txt`) are migrated on first read and still mirrored on save.
+native screen — synchronous, no caching) **and** the `ai_config` preference.
+The app writes that preference through the plugin (which stores it in
+`FlutterSharedPreferences` as `flutter.ai_config`), and it also calls the
+`saveAiConfig` channel method so every save goes through `AiConfigStore` — the
+same code the IME reads. That second write is what makes "I saved a key in the
+app" and "the keyboard has a key" the same statement. The v1/v2 keys
+(`gemini_api_key`, `gemini_models`, `gemini_keys.txt`) are migrated on first read
+and still mirrored on save.
 
 Per message (`KeyboardService.stopRecordingAndTranscribe` → `AiFailover`):
 
 1. `plan()` picks the chain: `preferred` first, then the user's order, skipping
    anything disabled, keyless, audio-incapable or cooling down — up to
    `maxAttempts`.
-2. `run()` sends the *same* base64 recording to each in turn; the first reply
-   wins and later AIs are never called. Every attempt is guarded by the same
-   `AsyncStamp` as before, so a cancelled dictation or a changed editor stops
-   the chain instead of burning quota.
+2. `run()` sends the *same* base64 recording to each AI, **twice per AI**
+   (`attemptsPerBackend`); the first reply wins and later AIs are never called.
+   A retry that succeeds keeps the message on that AI, so a blip never counts as
+   a failover. Only when an AI has used all of its tries does the next one get
+   the audio; when the last one is out of tries too, the message is discarded
+   and the user sees `All N AIs failed — …`. Every attempt is guarded by the
+   same `AsyncStamp` as before, so a cancelled dictation or a changed editor
+   stops the chain instead of burning quota.
 3. `applyOutcome()` writes health: the winner is cleared *and* promoted to
-   `preferred` (the switch sticks for the next message); each failure is parked
-   for `cooldownMs × parkFactor × 2^failures` (capped at 1 h), and the kind of
-   error picks the factor — a network blip comes back quickly, a rejected key
-   waits much longer. If the preferred AI itself died, the crown moves to a
-   healthy one.
+   `preferred` (the switch sticks for the next message); each AI that failed is
+   struck **once** however many tries it used, and parked for
+   `cooldownMs × parkFactor × 2^failures` (capped at 1 h). The kind of error
+   picks the factor — a network blip comes back quickly, a rejected key waits
+   much longer. If the preferred AI itself died, the crown moves to a healthy
+   one.
 4. If *every* AI is parked, `plan()` still probes one, so the mic can never be
    locked out by a stale cooldown.
 
@@ -336,26 +349,34 @@ that would change to get there — `KeyView.kt` (`cornerRadiusDp`, the 1px
 The mechanical feel the old build had came from three tokens: 6 dp corner
 radius, a 1 px stroke on *every* key, and 2 dp margins (≈4 dp gutters).
 
-**Aero is the shipped look** (since `2026.11.30+3`, tag `2026.11.30-aero`):
+**Jade is the shipped look.** The geometry is still Aero's (soft corners,
+borderless keys, a full-pill spacebar, depth from a real shadow); what changed is
+the colour and type work:
 
-| lab token | in the IME |
+| token | in the code |
 | --- | --- |
 | radius 13 dp, fn keys 15 dp, spacebar pill | `KEY_CORNER_RADIUS_DP`, `KEY_CORNER_RADIUS_FN_DP`, `makeKey(pill = true)` |
 | no key outline | `Palette.keyBorder` / `wideKeyBorder` are `TRANSPARENT`; `KeyView` only strokes when a palette asks for one |
 | 6 dp gutters, 58 dp rows, 44 dp toolbar | `ROW_GAP_DP`, `KEY_MARGIN_DP`, `KEY_ROW_DP`, `BOTTOM_ROW_DP`, `TOOLBAR_ROW_DP` |
 | depth from shadow, not border | `KEY_ELEVATION_DP` (1.6 dp) + a 1 dp shadow gap inside each row, `clipChildren = false` |
 | press = dip + shrink + shadow off | `KeyView.setPressed` (scale .955, 1 dp dive, elevation → 0) |
-| frosted panel with a glass rim | `Palette.topEdge` 1 px line; panel one step darker than the keys |
+| one accent, only on state-bearing keys | `Palette.accent` (deep jade) on shift + return; every other key is a neutral step |
+| readable secondary text | `Palette.superColor` is #5A6878 (4.9:1 on white) / #A9B6C9 (7:1 on the dark key) — the number hints used to sit near 3:1 |
+| status text that reads on both themes | `Palette.good` / `warn` / `bad`, used by the toolbar and mirrored in `AppTokens.state` |
 
-One deliberate deviation: no `RenderEffect` blur on the panel. An IME window
-cannot sample the app behind it (that needs a screen capture, restricted since
-Android 12), so the frost is faked the way Gboard's light theme does it — a
-solid panel, a step of tone between panel and keys, and a light top edge.
+The settings app follows the same rules: `lib/design.dart` holds the tokens and
+both Material 3 themes, Hind Siliguri (bundled under `assets/fonts/`) sets Latin
+and Bengali, helper text is `onSurfaceVariant` rather than an opacity, and state
+is always a dot **plus** a word. One deliberate deviation: no `RenderEffect`
+blur on the keyboard panel. An IME window cannot sample the app behind it (that
+needs a screen capture, restricted since Android 12), so the "glass rim" is a
+1 px `Palette.topEdge` line and a tonal step, the way Gboard's light theme does
+it.
 
 ## Roadmap
 
 - [x] Pick a keyboard visual design from `design/keyboard-redesign.html` and
-  port its tokens (Aero, `2026.11.30+3`)
+  port its tokens (Aero geometry, `2026.11.30+3`; Jade palette after it)
 - [ ] Tonal / Ink / Pillow / Carbon still live in the lab as `themeMode`
   presets if anyone wants to switch the look at runtime
 - [x] Offline, single-row English/Bengali word completions
@@ -380,7 +401,8 @@ The earlier design and remaining work are in the
 | Dictation fails with the first AI every time | Open the AI screen (gear on the keyboard) and tap **Test all**. The failing AI is parked for a while, so "Reset health" plus **Save** is only needed if you want it retried immediately |
 | An AI is never asked, though it is in the list | It is disabled, has no key/model, is marked text-only (`acceptsAudio` off) while dictating, is beyond `maxAttempts`, or is cooling down after failures — the app shows which |
 | After moving a key to the second AI, the first one is still tried | Health and order live in `ai_config`; the app and the native screen both write it, newest `savedAt` wins. Re-save from the screen you just edited |
-| App settings (haptics/sound/theme) seem ignored | Settings are read every time the keyboard is shown — reopen the keyboard. Keys are stored by the shared_preferences plugin with a `flutter.` prefix, which the IME accounts for |
+| App settings (haptics/sound/theme) seem ignored | Settings are read every time the keyboard is shown — reopen the keyboard. Both sides now read the plugin's `FlutterSharedPreferences` file (keys prefixed `flutter.`), with the older `<package>_preferences` file as a fallback |
+| "I saved an API key in the app but the keyboard says *No key*" | Fixed: the app writes the config through `saveAiConfig` → `AiConfigStore`, which the IME reads. If you are on an older APK, update — the old build read the wrong prefs file. Reopening the keyboard re-reads the config |
 
 ## Debugging a crashing keyboard
 
