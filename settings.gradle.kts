@@ -15,3 +15,5 @@ dependencyResolutionManagement {
 rootProject.name = "Lipiswar"
 include(":app")
 project(":app").projectDir = file("android/app")
+include(":legacy-fixture")
+project(":legacy-fixture").projectDir = file("test/legacy-app")

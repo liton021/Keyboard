@@ -17,17 +17,20 @@ concurrency:
 jobs:
   build:
     name: Kotlin tests, lint and native APK/AAB
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     outputs:
       tag: ${{ steps.evidence.outputs.tag }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
       - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+          log-accepted-android-sdk-licenses: false
       - uses: gradle/actions/setup-gradle@v4
       - name: Android SDK and regression compiler
         run: |
@@ -54,7 +57,7 @@ jobs:
           KEYBOARD_KEY_PASSWORD: ${{ secrets.KEYBOARD_KEY_PASSWORD }}
         run: |
           set -o pipefail
-          ./gradlew --no-daemon testDebugUnitTest lintDebug assembleDebug assembleDebugAndroidTest assembleRelease bundleRelease 2>&1 | tee "$RUNNER_TEMP/native-build.log"
+          ./gradlew --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease :app:bundleRelease :legacy-fixture:assembleDebug 2>&1 | tee "$RUNNER_TEMP/native-build.log"
       - name: Verify native package and signing
         env:
           GH_TOKEN: ${{ github.token }}
@@ -63,6 +66,7 @@ jobs:
           cp android/app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/native-evidence/lipiswar-release.apk"
           cp android/app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/native-evidence/lipiswar-debug.apk"
           cp android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk "$RUNNER_TEMP/native-evidence/lipiswar-tests.apk"
+          cp test/legacy-app/build/outputs/apk/debug/legacy-fixture-debug.apk "$RUNNER_TEMP/native-evidence/legacy-fixture.apk"
           cp android/app/build/outputs/bundle/release/app-release.aab "$RUNNER_TEMP/native-evidence/lipiswar-release.aab"
           python3 scripts/verify_native_apk.py "$RUNNER_TEMP/native-evidence/lipiswar-release.apk"
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$RUNNER_TEMP/native-evidence/lipiswar-release.apk" > "$RUNNER_TEMP/native-evidence/signing.txt"
@@ -90,15 +94,15 @@ jobs:
   device:
     name: Android ${{ matrix.api }} UI, migration and screenshots
     needs: build
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
         api: [24, 36]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
