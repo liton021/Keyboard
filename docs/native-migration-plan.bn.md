@@ -1,8 +1,9 @@
 # নেটিভ Android মাইগ্রেশনের পরিকল্পনা
 
-অবস্থা: নেটিভ সোর্স ও GitHub Actions ব্যবস্থা বাস্তবায়িত; CI যাচাই চলছে।
-মূল্যায়নের সময়কার গঠন নিচে রাখা হয়েছে; বর্তমান ব্যবহার ও build নির্দেশনা
-[`README.md`](../README.md)-এ আছে।
+অবস্থা: নেটিভ সোর্স, Gradle build, DataStore repository, Compose settings app,
+IME integration ও GitHub Actions ব্যবস্থা বাস্তবায়িত; API 24/36 emulator
+যাচাই CI-তে চলছে। মূল্যায়নের সময়কার গঠন নিচে রাখা হয়েছে; বর্তমান ব্যবহার ও
+build নির্দেশনা [`README.md`](../README.md)-এ আছে।
 
 ## লক্ষ্য ও পরিবেশ
 
@@ -21,18 +22,24 @@
 
 - `KeyboardService`, `KeyView`, phonetic/composition/suggestion engines,
   recorder এবং AI client/failover ইতিমধ্যেই Kotlin-এ আছে।
-- `lib/main.dart` settings UI এবং `lib/ai_config.dart` একই AI document-এর Dart
-  প্রতিরূপ চালায়; নেটিভে এদের কাজ এক ব্যবস্থায় আসবে।
-- `AiSettingsActivity` নেটিভ হলেও Flutter UI-র edit, enabled/audio controls-সহ
-  সব সুবিধা দেয় না। এটিকে সরাসরি একমাত্র settings app করলেই সমতা হবে না।
-- Gradle build files ও wrapper বর্তমানে রিপোতে নেই; CI-তে `flutter create`
-  চালিয়ে তৈরি হয়। সম্পূর্ণ নেটিভ Gradle প্রজেক্ট রিপোতে রাখতে হবে।
+- মূল্যায়নের সময় `lib/main.dart` settings UI এবং `lib/ai_config.dart` একই
+  AI document-এর Dart প্রতিরূপ চালাত। নেটিভ মাইগ্রেশনে এদের কাজ এক
+  `SettingsRepository` ও এক Compose settings UI-তে আনা হয়েছে।
+- পুরোনো `AiSettingsActivity` নেটিভ হলেও Flutter UI-র edit, enabled/audio
+  controls-সহ সব সুবিধা দিত না। এখন launcher ও keyboard entry point একই
+  সম্পূর্ণ settings screen খোলে।
+- মূল্যায়নের সময় Gradle build files ও wrapper রিপোতে ছিল না; CI-তে
+  `flutter create` চালিয়ে তৈরি হতো। এখন সম্পূর্ণ নেটিভ Gradle প্রজেক্ট ও
+  wrapper রিপোতে আছে (নিচের বাস্তবায়নের নোট দেখুন)।
 - UI প্রস্তাব: settings app-এ Jetpack Compose/Material 3; IME-তে বর্তমান
   Android Views ও `KeyView`।
 - একটি কেন্দ্রীয় নেটিভ settings repository থাকবে। Android DataStore-এ যাওয়ার
   সময় পুরোনো Flutter preferences ও JSON থেকে তথ্য স্থানান্তর করতে হবে।
 
-## বাস্তবায়নের ক্রম
+## মূল্যায়নকালীন বাস্তবায়নের ক্রম
+
+নিচের ধাপগুলো পরিকল্পনার সময়কার ক্রম; চূড়ান্ত বাস্তবায়নের ফল নিচের
+“বাস্তবায়নের নোট” অংশে আছে।
 
 1. **বর্তমান আচরণ ও CI-এর ভিত্তি।** আলাদা migration branch, সুবিধা/ত্রুটির
    তালিকা, আগের APK-এর package/service identity, version এবং signing
@@ -106,19 +113,21 @@
 - UI screenshots দেখে text contrast, overflow, light/dark, keyboard geometry
   এবং বড় font-এর ব্যবহারযোগ্যতা পর্যালোচিত।
 
-## অগ্রাধিকার পাওয়া বর্তমান ত্রুটি
+## মূল্যায়নে চিহ্নিত সমস্যা ও সমাধান
 
-- নির্বাচিত theme সব settings screen-এ মানা হচ্ছে না।
-- সব AI cooldown-এ গেলে ready count শূন্য হওয়াকে toolbar-এ `No key` হিসেবে
-  দেখানোর পথ আছে; key না থাকা ও cooling আলাদা status হওয়া দরকার।
-- টেক্সট ping সফল হওয়া এবং voice/audio কাজ করা বর্তমানে আলাদা করে যাচাই হয় না।
-- voice worker পুরোনো settings snapshot দিয়ে health save করতে পারে;
-  ব্যবহারকারীর পরবর্তী edit যাতে চাপা না পড়ে তা ঠিক করতে হবে।
-- emoji বোতাম আছে, কিন্তু emoji page বাস্তবায়িত নয়।
+- নির্বাচিত theme সব settings screen ও keyboard-এ একই repository থেকে
+  প্রয়োগ হয়; light/dark screenshot দেখে যাচাই করা হয়।
+- key না থাকা, audio-capable AI না থাকা এবং cooldown status আলাদা দেখানো হয়;
+  `No key` কেবল সত্যিই key না থাকলে দেখানো হয়।
+- ভয়েস screen ও connection test-এ টেক্সট ping-কে audio support-এর প্রমাণ
+  হিসেবে দেখানো হয় না; audio-capable model-এর শর্ত আলাদা।
+- voice worker-এর health update সর্বশেষ settings-এর ওপর atomic transform
+  হিসেবে প্রয়োগ হয়; ব্যবহারকারীর পরবর্তী edit বা removed AI ফিরে আসে না।
+- emoji বোতাম placeholder হিসেবে আছে; emoji page এই মাইগ্রেশনের অংশ নয়।
 
-নামের প্রস্তাব: **লিপিস্বর — Lipiswar Keyboard**। নাম এখনও চূড়ান্ত নয়;
-বিদ্যমান ব্যবহার যাচাই করে বেছে নিতে হবে। প্রদর্শিত নাম বাছাই মূল migration-এর
-কাজ আটকে রাখবে না এবং এর জন্য application ID বদলানোর প্রয়োজন নেই।
+প্রদর্শিত নাম হিসেবে **লিপিস্বর — Lipiswar Keyboard** ব্যবহার করা হয়েছে।
+এই নাম ও সংশ্লিষ্ট চিহ্নের বিদ্যমান ব্যবহার/availability আলাদা যাচাই করা হয়নি;
+package ও service identity আগের মতোই আছে।
 
 ## বাস্তবায়নের নোট
 

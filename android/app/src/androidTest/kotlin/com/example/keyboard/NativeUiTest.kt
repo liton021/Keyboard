@@ -8,7 +8,9 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
+import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
 import java.io.File
 import org.junit.Assert.*
@@ -36,6 +38,28 @@ class NativeUiTest {
         compose.waitForIdle()
     }
 
+    private fun previewNode(): UiObject2? = device.findObject(By.desc("Typing preview"))
+
+    /** Re-find the preview after IME window updates instead of reading a stale UiObject2. */
+    private fun waitForPreviewText(expected: String, timeoutMs: Long = 5_000): String {
+        val deadline = SystemClock.uptimeMillis() + timeoutMs
+        var last = ""
+        while (true) {
+            val node = previewNode()
+            if (node != null) {
+                val text = try { node.text } catch (_: StaleObjectException) { null }
+                if (text != null) {
+                    last = text
+                    if (text.contains(expected)) return text
+                }
+            }
+            if (SystemClock.uptimeMillis() >= deadline) break
+            SystemClock.sleep(100)
+        }
+        fail("Typing preview never contained \"$expected\"; last text was \"$last\"")
+        throw AssertionError("unreachable")
+    }
+
     @Test fun settingsAreSharedAndBothThemesRender() {
         reset()
         screenshot("home-light")
@@ -58,9 +82,11 @@ class NativeUiTest {
         compose.onNodeWithTag("save_ai").performClick()
         compose.waitUntil(5_000) { repo.current().ai.backends.any { it.model == "gemini-ci-model" } }
         assertEquals("test-not-a-real-key", AiConfigStore.load(compose.activity).backends.single().apiKey)
+        compose.waitUntil(5_000) { compose.onAllNodes(hasTestTag("ai_editor")).fetchSemanticsNodes().isEmpty() }
+        compose.waitUntil(5_000) { compose.onAllNodes(hasTestTag("nav_keyboard")).fetchSemanticsNodes().isNotEmpty() }
         screenshot("voice-configured-light")
         compose.runOnUiThread { compose.activity.startActivity(Intent(compose.activity, AiSettingsActivity::class.java)) }
-        assertTrue(device.wait(Until.hasObject(By.text("gemini-ci-model")), 5_000))
+        assertTrue(device.wait(Until.hasObject(By.textContains("gemini-ci-model")), 5_000))
         screenshot("gear-voice-same-settings")
         device.pressBack()
     }
@@ -81,14 +107,14 @@ class NativeUiTest {
         tap("h")
         tap("i; hold for 8")
         tap("Space, English")
-        assertTrue(editor.text.contains("hi "))
+        waitForPreviewText("hi ")
         screenshot("ime-english-light")
         tap("Switch English and Bangla; hold for keyboard picker")
         tap("a")
         tap("m")
         tap("i; hold for 8")
         tap("Space, বাংলা")
-        assertTrue(editor.text.contains("আমি"))
+        waitForPreviewText("আমি")
         screenshot("ime-bangla-light")
         repo.updateBlocking { it.copy(theme = "dark") }
         compose.waitUntil(5_000) { repo.state.value.theme == "dark" }
@@ -122,7 +148,7 @@ class NativeUiTest {
             screenshot("ime-recording")
             SystemClock.sleep(1_500)
             tap("Send recording for transcription")
-            assertTrue(device.wait(Until.hasObject(By.text("আমি বাংলা বলি")), 15_000))
+            waitForPreviewText("আমি বাংলা বলি", 15_000)
             assertEquals(3, server.count.get())
             assertTrue(server.requests[0].contains("/models/model-a:"))
             assertTrue(server.requests[1].contains("/models/model-a:"))
@@ -136,7 +162,7 @@ class NativeUiTest {
             tap("Cancel voice input")
             assertTrue(device.wait(Until.hasObject(By.desc("Start voice input")), 5_000))
             assertEquals(3, server.count.get())
-            assertEquals("আমি বাংলা বলি", editor.text)
+            assertEquals("আমি বাংলা বলি", waitForPreviewText("আমি বাংলা বলি"))
         }
     }
 }

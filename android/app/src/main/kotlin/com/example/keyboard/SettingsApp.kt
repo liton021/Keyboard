@@ -13,8 +13,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
@@ -28,6 +31,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -42,6 +46,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.core.view.WindowCompat
+import kotlinx.coroutines.launch
 
 @Composable
 internal fun SettingsApp(model: SettingsViewModel, initialPage: String) {
@@ -72,17 +77,20 @@ internal fun SettingsApp(model: SettingsViewModel, initialPage: String) {
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { mic = it }
     val snackbar = remember { SnackbarHostState() }
     val keyboardController = LocalSoftwareKeyboardController.current
-    val listState = rememberLazyListState()
-    val imeVisible = WindowInsets.isImeVisible
+    val scrollState = rememberScrollState()
+    val scope = rememberCoroutineScope()
+    val typingPanel = remember { BringIntoViewRequester() }
+    val density = LocalDensity.current
+    val imeVisible = WindowInsets.ime.getBottom(density) > 0
     val firstPage = remember { mutableStateOf(true) }
     LaunchedEffect(page) {
-        if (firstPage.value) firstPage.value = false else listState.scrollToItem(0)
+        if (firstPage.value) firstPage.value = false else scrollState.scrollTo(0)
     }
     LaunchedEffect(imeVisible, page) {
         if (imeVisible && page == "home") {
-            // Let the LazyColumn complete layout before asking it to scroll.
+            // Keep the focused typing preview above the keyboard.
             withFrameNanos { }
-            listState.animateScrollToItem(2)
+            typingPanel.bringIntoView()
         }
     }
     LaunchedEffect(message) {
@@ -119,199 +127,173 @@ internal fun SettingsApp(model: SettingsViewModel, initialPage: String) {
             },
         ) { insets ->
             Box(Modifier.fillMaxSize().padding(insets), contentAlignment = Alignment.TopCenter) {
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier.widthIn(max = 640.dp).fillMaxSize().testTag("settings_list"),
-                    contentPadding = PaddingValues(20.dp, 20.dp, 20.dp, 28.dp),
+                Column(
+                    modifier = Modifier.widthIn(max = 640.dp).fillMaxSize()
+                        .verticalScroll(scrollState)
+                        .padding(PaddingValues(20.dp, 20.dp, 20.dp, 28.dp))
+                        .testTag("settings_list"),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
-                    item {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (page != "home") IconButton(onClick = { page = "home" }) {
-                                Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Home")
-                            }
-                            Column(Modifier.weight(1f)) {
-                                Text(when (page) { "voice" -> "Voice input"; "keyboard" -> "Your keyboard"; else -> "Lipiswar" },
-                                    style = MaterialTheme.typography.headlineLarge)
-                                Hint(when (page) { "voice" -> "Your keys. Your choice of AI."; "keyboard" -> "Make typing feel right."; else -> "লিপিস্বর · English & বাংলা" })
-                            }
-                            if (page == "home") Icon(Icons.Outlined.GraphicEq, null,
-                                tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(36.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (page != "home") IconButton(onClick = { page = "home" }) {
+                            Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Home")
                         }
+                        Column(Modifier.weight(1f)) {
+                            Text(when (page) { "voice" -> "Voice input"; "keyboard" -> "Your keyboard"; else -> "Lipiswar" },
+                                style = MaterialTheme.typography.headlineLarge)
+                            Hint(when (page) { "voice" -> "Your keys. Your choice of AI."; "keyboard" -> "Make typing feel right."; else -> "লিপিস্বর · English & বাংলা" })
+                        }
+                        if (page == "home") Icon(Icons.Outlined.GraphicEq, null,
+                            tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(36.dp))
                     }
                     when (page) {
                         "home" -> {
-                            item {
-                                Panel {
-                                    Text(if (selected) "Ready to type" else if (enabled) "Choose your keyboard" else "Set up Lipiswar",
-                                        style = MaterialTheme.typography.titleLarge)
-                                    Hint(if (selected) "Your keyboard is on. Try a few words below."
-                                        else "Enable Lipiswar in Android settings, then select it.")
-                                    FilledTonalButton(onClick = { ImePlatform.openSettings(activity) }, modifier = Modifier.fillMaxWidth()) {
-                                        Text(if (enabled) "Android keyboard settings" else "Enable keyboard")
-                                    }
-                                    OutlinedButton(onClick = { ImePlatform.showPicker(context) }, modifier = Modifier.fillMaxWidth()) {
-                                        Text("Select keyboard")
-                                    }
+                            Panel {
+                                Text(if (selected) "Ready to type" else if (enabled) "Choose your keyboard" else "Set up Lipiswar",
+                                    style = MaterialTheme.typography.titleLarge)
+                                Hint(if (selected) "Your keyboard is on. Try a few words below."
+                                    else "Enable Lipiswar in Android settings, then select it.")
+                                FilledTonalButton(onClick = { ImePlatform.openSettings(activity) }, modifier = Modifier.fillMaxWidth()) {
+                                    Text(if (enabled) "Android keyboard settings" else "Enable keyboard")
+                                }
+                                OutlinedButton(onClick = { ImePlatform.showPicker(context) }, modifier = Modifier.fillMaxWidth()) {
+                                    Text("Select keyboard")
                                 }
                             }
-                            item {
-                                Panel {
-                                    Text("Try typing", style = MaterialTheme.typography.titleMedium)
-                                    Hint("Tap the globe on the keyboard for বাংলা. Type ami → আমি.")
-                                    val foreground = MaterialTheme.colorScheme.onSurface.toArgb()
-                                    val hintColor = MaterialTheme.colorScheme.onSurfaceVariant.toArgb()
-                                    AndroidView(factory = { ctx -> EditText(ctx).apply {
-                                        hint = "Type or dictate here"
-                                        contentDescription = "Typing preview"
-                                        minLines = 3
-                                        gravity = android.view.Gravity.TOP
-                                        textSize = 18f
-                                        inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
-                                        setPadding(12, 12, 12, 12)
-                                    } }, update = { it.setTextColor(foreground); it.setHintTextColor(hintColor) },
-                                        modifier = Modifier.fillMaxWidth().heightIn(min = 128.dp))
-                                }
-                            }
-                            item {
-                                Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(20.dp)) {
-                                    Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Text("Speak in your own language", style = MaterialTheme.typography.titleLarge,
-                                            color = MaterialTheme.colorScheme.onPrimaryContainer)
-                                        Text("Optional voice input uses your own AI keys. Typing and word suggestions work offline.",
-                                            color = MaterialTheme.colorScheme.onPrimaryContainer)
-                                        TextButton(onClick = { page = "voice" }) { Text("Set up voice input") }
+                            Panel(Modifier.bringIntoViewRequester(typingPanel)) {
+                                Text("Try typing", style = MaterialTheme.typography.titleMedium)
+                                Hint("Tap the globe on the keyboard for বাংলা. Type ami → আমি.")
+                                val foreground = MaterialTheme.colorScheme.onSurface.toArgb()
+                                val hintColor = MaterialTheme.colorScheme.onSurfaceVariant.toArgb()
+                                AndroidView(factory = { ctx -> EditText(ctx).apply {
+                                    hint = "Type or dictate here"
+                                    contentDescription = "Typing preview"
+                                    minLines = 3
+                                    gravity = android.view.Gravity.TOP
+                                    textSize = 18f
+                                    inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                                    setPadding(12, 12, 12, 12)
+                                    setOnFocusChangeListener { _, hasFocus ->
+                                        if (hasFocus) scope.launch { typingPanel.bringIntoView() }
                                     }
+                                } }, update = { it.setTextColor(foreground); it.setHintTextColor(hintColor) },
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 128.dp))
+                            }
+                            Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(20.dp)) {
+                                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text("Speak in your own language", style = MaterialTheme.typography.titleLarge,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer)
+                                    Text("Optional voice input uses your own AI keys. Typing and word suggestions work offline.",
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer)
+                                    TextButton(onClick = { page = "voice" }) { Text("Set up voice input") }
                                 }
                             }
-                            item { Hint("Hold a letter on the top row for its number. Hold the globe to switch keyboards.") }
+                            Hint("Hold a letter on the top row for its number. Hold the globe to switch keyboards.")
                         }
                         "voice" -> {
-                            item {
-                                Panel {
-                                    Text("Microphone", style = MaterialTheme.typography.titleMedium)
-                                    Hint(if (mic) "Microphone access is allowed. Recordings start only when you tap the mic."
-                                        else "Allow microphone access to record a voice message.")
-                                    OutlinedButton(onClick = { permission.launch(Manifest.permission.RECORD_AUDIO) }) {
-                                        Icon(Icons.Outlined.MicNone, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp))
-                                        Text(if (mic) "Microphone allowed" else "Allow microphone")
-                                    }
+                            Panel {
+                                Text("Microphone", style = MaterialTheme.typography.titleMedium)
+                                Hint(if (mic) "Microphone access is allowed. Recordings start only when you tap the mic."
+                                    else "Allow microphone access to record a voice message.")
+                                OutlinedButton(onClick = { permission.launch(Manifest.permission.RECORD_AUDIO) }) {
+                                    Icon(Icons.Outlined.MicNone, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp))
+                                    Text(if (mic) "Microphone allowed" else "Allow microphone")
                                 }
                             }
-                            item {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Column(Modifier.weight(1f)) {
-                                        Text("Your AI chain", style = MaterialTheme.typography.titleLarge)
-                                        Hint(AiFailover.statusLine(settings.ai, System.currentTimeMillis(), true))
-                                    }
-                                    IconButton(onClick = { editId = null; editor = true }, modifier = Modifier.testTag("add_ai")) {
-                                        Icon(Icons.Outlined.Add, "Add an AI")
-                                    }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("Your AI chain", style = MaterialTheme.typography.titleLarge)
+                                    Hint(AiFailover.statusLine(settings.ai, System.currentTimeMillis(), true))
+                                }
+                                IconButton(onClick = { editId = null; editor = true }, modifier = Modifier.testTag("add_ai")) {
+                                    Icon(Icons.Outlined.Add, "Add an AI")
                                 }
                             }
-                            if (settings.ai.backends.isEmpty()) item { Hint("No AI yet. Add a model and API key to start dictating.") }
+                            if (settings.ai.backends.isEmpty()) Hint("No AI yet. Add a model and API key to start dictating.")
                             settings.ai.backends.forEachIndexed { index, backend ->
-                                item(key = backend.id) {
-                                    BackendPanel(backend, index, settings.ai, busy.isNotEmpty(),
-                                        edit = { editId = backend.id; editor = true },
-                                        test = { model.test(setOf(backend.id)) },
-                                        first = { model.updateAi { it.copy(preferredId = backend.id) } },
-                                        up = { model.move(backend.id, -1) }, down = { model.move(backend.id, 1) },
-                                        toggle = { model.toggle(backend.id) }, remove = { model.remove(backend.id) })
+                                BackendPanel(backend, index, settings.ai, busy.isNotEmpty(),
+                                    edit = { editId = backend.id; editor = true },
+                                    test = { model.test(setOf(backend.id)) },
+                                    first = { model.updateAi { it.copy(preferredId = backend.id) } },
+                                    up = { model.move(backend.id, -1) }, down = { model.move(backend.id, 1) },
+                                    toggle = { model.toggle(backend.id) }, remove = { model.remove(backend.id) })
+                            }
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(onClick = { editId = null; editor = true }) { Text("Add an AI") }
+                                OutlinedButton(onClick = { model.test() }, enabled = busy.isEmpty()) {
+                                    Text(if (busy.isEmpty()) "Test all connections" else "Testing…")
                                 }
                             }
-                            item {
+                            Hint("Connection checks test text replies. For dictation, choose an audio-capable model with a compatible endpoint.")
+                            val plan = AiFailover.plan(settings.ai, System.currentTimeMillis(), true)
+                            Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(16.dp)) {
+                                Column(Modifier.padding(16.dp)) {
+                                    Text("Next recording", style = MaterialTheme.typography.titleSmall,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer)
+                                    Text(if (plan.isEmpty()) "Add an AI with an API key first." else plan.joinToString(" → ") { it.displayName },
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer)
+                                    Text("${settings.ai.attemptsPerBackend} tries per AI. If all fail, no text is inserted.",
+                                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                                }
+                            }
+                            Panel {
+                                Text("Default API key", style = MaterialTheme.typography.titleMedium)
+                                Hint(if (settings.defaultApiKey.isBlank()) "Optional: use one key for models from the same provider."
+                                    else "Saved on this device. Individual AI keys can override it.")
+                                OutlinedButton(onClick = { editDefault = true }) { Text("Change default key") }
+                            }
+                            Panel {
+                                Text("When an AI fails", style = MaterialTheme.typography.titleMedium)
+                                ToggleRow("Switch to the next AI", "Retry the same recording on the next available AI.", settings.ai.failoverEnabled) {
+                                    checked -> model.updateAi { it.copy(failoverEnabled = checked) }
+                                }
+                                NumberChoices("Tries per AI", settings.ai.attemptsPerBackend, 3) { n -> model.updateAi { it.copy(attemptsPerBackend = n) } }
+                                NumberChoices("AIs to try at most", settings.ai.maxAttempts, 5) { n -> model.updateAi { it.copy(maxAttempts = n) } }
+                                Text("Cooldown after failure", style = MaterialTheme.typography.titleSmall)
                                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    OutlinedButton(onClick = { editId = null; editor = true }) { Text("Add an AI") }
-                                    OutlinedButton(onClick = { model.test() }, enabled = busy.isEmpty()) {
-                                        Text(if (busy.isEmpty()) "Test all connections" else "Testing…")
+                                    listOf(30_000L to "30 sec", 120_000L to "2 min", 600_000L to "10 min", 1_800_000L to "30 min").forEach { (ms, label) ->
+                                        FilterChip(selected = settings.ai.cooldownMs == ms,
+                                            onClick = { model.updateAi { it.copy(cooldownMs = ms) } }, label = { Text(label) })
                                     }
                                 }
-                                Hint("Connection checks test text replies. For dictation, choose an audio-capable model with a compatible endpoint.")
+                                Hint("Repeated failures increase the wait up to an hour. A working AI is remembered for the next message.")
+                                TextButton(onClick = { model.updateAi(AiFailover::clearHealth) }) { Text("Reset AI health") }
                             }
-                            item {
-                                val plan = AiFailover.plan(settings.ai, System.currentTimeMillis(), true)
-                                Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(16.dp)) {
-                                    Column(Modifier.padding(16.dp)) {
-                                        Text("Next recording", style = MaterialTheme.typography.titleSmall,
-                                            color = MaterialTheme.colorScheme.onPrimaryContainer)
-                                        Text(if (plan.isEmpty()) "Add an AI with an API key first." else plan.joinToString(" → ") { it.displayName },
-                                            color = MaterialTheme.colorScheme.onPrimaryContainer)
-                                        Text("${settings.ai.attemptsPerBackend} tries per AI. If all fail, no text is inserted.",
-                                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                                    }
-                                }
-                            }
-                            item {
-                                Panel {
-                                    Text("Default API key", style = MaterialTheme.typography.titleMedium)
-                                    Hint(if (settings.defaultApiKey.isBlank()) "Optional: use one key for models from the same provider."
-                                        else "Saved on this device. Individual AI keys can override it.")
-                                    OutlinedButton(onClick = { editDefault = true }) { Text("Change default key") }
-                                }
-                            }
-                            item {
-                                Panel {
-                                    Text("When an AI fails", style = MaterialTheme.typography.titleMedium)
-                                    ToggleRow("Switch to the next AI", "Retry the same recording on the next available AI.", settings.ai.failoverEnabled) {
-                                        checked -> model.updateAi { it.copy(failoverEnabled = checked) }
-                                    }
-                                    NumberChoices("Tries per AI", settings.ai.attemptsPerBackend, 3) { n -> model.updateAi { it.copy(attemptsPerBackend = n) } }
-                                    NumberChoices("AIs to try at most", settings.ai.maxAttempts, 5) { n -> model.updateAi { it.copy(maxAttempts = n) } }
-                                    Text("Cooldown after failure", style = MaterialTheme.typography.titleSmall)
-                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        listOf(30_000L to "30 sec", 120_000L to "2 min", 600_000L to "10 min", 1_800_000L to "30 min").forEach { (ms, label) ->
-                                            FilterChip(selected = settings.ai.cooldownMs == ms,
-                                                onClick = { model.updateAi { it.copy(cooldownMs = ms) } }, label = { Text(label) })
-                                        }
-                                    }
-                                    Hint("Repeated failures increase the wait up to an hour. A working AI is remembered for the next message.")
-                                    TextButton(onClick = { model.updateAi(AiFailover::clearHealth) }) { Text("Reset AI health") }
-                                }
-                            }
-                            item { Hint("Audio is sent only when you send a recording, or when the three-minute limit is reached. Cancelled results and results from an old text field are ignored.") }
+                            Hint("Audio is sent only when you send a recording, or when the three-minute limit is reached. Cancelled results and results from an old text field are ignored.")
                         }
                         else -> {
-                            item {
-                                Panel {
-                                    Text("Appearance", style = MaterialTheme.typography.titleMedium)
-                                    Hint("The same theme applies to the app and keyboard.")
-                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        listOf("system" to "System", "light" to "Light", "dark" to "Dark").forEach { (id, title) ->
-                                            FilterChip(selected = settings.theme == id, onClick = { model.update { it.copy(theme = id) } },
-                                                label = { Text(title) }, modifier = Modifier.testTag("theme_$id"))
-                                        }
+                            Panel {
+                                Text("Appearance", style = MaterialTheme.typography.titleMedium)
+                                Hint("The same theme applies to the app and keyboard.")
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    listOf("system" to "System", "light" to "Light", "dark" to "Dark").forEach { (id, title) ->
+                                        FilterChip(selected = settings.theme == id, onClick = { model.update { it.copy(theme = id) } },
+                                            label = { Text(title) }, modifier = Modifier.testTag("theme_$id"))
                                     }
                                 }
                             }
-                            item {
-                                Panel {
-                                    Text("Key feedback", style = MaterialTheme.typography.titleMedium)
-                                    ToggleRow("Haptic feedback", "Vibrate on key press", settings.haptics) { value -> model.update { it.copy(haptics = value) } }
-                                    HorizontalDivider()
-                                    ToggleRow("Key sound", "Click on each key", settings.sound) { value -> model.update { it.copy(sound = value) } }
-                                }
+                            Panel {
+                                Text("Key feedback", style = MaterialTheme.typography.titleMedium)
+                                ToggleRow("Haptic feedback", "Vibrate on key press", settings.haptics) { value -> model.update { it.copy(haptics = value) } }
+                                HorizontalDivider()
+                                ToggleRow("Key sound", "Click on each key", settings.sound) { value -> model.update { it.copy(sound = value) } }
                             }
-                            item {
-                                Panel {
-                                    Text("Typing language", style = MaterialTheme.typography.titleMedium)
-                                    Hint("The globe switches between English and বাংলা while typing.")
-                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        listOf("en" to "English", "bn" to "বাংলা").forEach { (id, title) ->
-                                            FilterChip(selected = settings.language == id,
-                                                onClick = { model.update { it.copy(language = id) } }, label = { Text(title) })
-                                        }
+                            Panel {
+                                Text("Typing language", style = MaterialTheme.typography.titleMedium)
+                                Hint("The globe switches between English and বাংলা while typing.")
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    listOf("en" to "English", "bn" to "বাংলা").forEach { (id, title) ->
+                                        FilterChip(selected = settings.language == id,
+                                            onClick = { model.update { it.copy(language = id) } }, label = { Text(title) })
                                     }
-                                    Hint("বাংলা uses phonetic input: ami → আমি, bangla → বাংলা. Case matters: t → ত, T → ট.")
                                 }
+                                Hint("বাংলা uses phonetic input: ami → আমি, bangla → বাংলা. Case matters: t → ত, T → ট.")
                             }
-                            item {
-                                Panel {
-                                    Text("On your device", style = MaterialTheme.typography.titleMedium)
-                                    Hint("Typing and suggestions work offline. Password and PIN fields turn off suggestions and voice input. No personal typing history is learned.")
-                                    Text("Lipiswar ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.labelLarge)
-                                    Hint("Native Android · Kotlin & Java")
-                                }
+                            Panel {
+                                Text("On your device", style = MaterialTheme.typography.titleMedium)
+                                Hint("Typing and suggestions work offline. Password and PIN fields turn off suggestions and voice input. No personal typing history is learned.")
+                                Text("Lipiswar ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.labelLarge)
+                                Hint("Native Android · Kotlin & Java")
                             }
                         }
                     }
@@ -327,8 +309,8 @@ internal fun SettingsApp(model: SettingsViewModel, initialPage: String) {
 }
 
 @Composable
-private fun Panel(content: @Composable ColumnScope.() -> Unit) {
-    Surface(shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+private fun Panel(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    Surface(modifier = modifier, shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
     }
 }
