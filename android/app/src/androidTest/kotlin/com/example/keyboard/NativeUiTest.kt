@@ -2,6 +2,7 @@ package com.example.keyboard
 
 import android.content.Intent
 import android.os.Environment
+import android.os.SystemClock
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -50,8 +51,10 @@ class NativeUiTest {
         compose.onNodeWithTag("nav_voice").performClick()
         compose.onNodeWithTag("add_ai").performClick()
         compose.onNodeWithTag("model_id").performTextInput("gemini-ci-model")
-        compose.onNodeWithTag("api_key").performScrollTo().performTextInput("test-not-a-real-key")
-        compose.onNodeWithTag("save_ai").performScrollTo().performClick()
+        compose.onNodeWithTag("ai_editor").performScrollToNode(hasTestTag("api_key"))
+        compose.onNodeWithTag("api_key").performTextInput("test-not-a-real-key")
+        compose.onNodeWithTag("ai_editor").performScrollToNode(hasTestTag("save_ai"))
+        compose.onNodeWithTag("save_ai").performClick()
         compose.waitUntil(5_000) { repo.current().ai.backends.any { it.model == "gemini-ci-model" } }
         assertEquals("test-not-a-real-key", AiConfigStore.load(compose.activity).backends.single().apiKey)
         screenshot("voice-configured-light")
@@ -87,6 +90,7 @@ class NativeUiTest {
         assertTrue(editor.text.contains("আমি"))
         screenshot("ime-bangla-light")
         repo.updateBlocking { it.copy(theme = "dark") }
+        SystemClock.sleep(500)
         device.waitForIdle()
         screenshot("ime-bangla-dark")
         tap("Show keyboard tools")
@@ -94,5 +98,44 @@ class NativeUiTest {
         assertTrue(device.wait(Until.hasObject(By.text("Voice input")), 5_000))
         screenshot("ime-gear-voice")
         device.pressBack()
+    }
+
+    @Test fun recordingRetriesThenFallsBackAndCanBeCancelled() {
+        reset()
+        LocalAiServer(listOf(503, 503, 200)).use { server ->
+            val a = AiBackend("a", "Primary", AiKind.GEMINI, "model-a", "test-key", server.baseUrl)
+            val b = a.copy(id = "b", label = "Backup", model = "model-b")
+            repo.updateBlocking { it.copy(ai = AiSettings(listOf(a, b), a.id)) }
+            device.executeShellCommand("ime enable com.example.keyboard/.KeyboardService")
+            device.executeShellCommand("ime set com.example.keyboard/.KeyboardService")
+            val editor = device.wait(Until.findObject(By.desc("Typing preview")), 5_000)
+            assertNotNull(editor)
+            editor.click()
+            fun tap(label: String) {
+                val view = device.wait(Until.findObject(By.desc(label)), 5_000)
+                assertNotNull("Missing voice control: $label", view)
+                view.click()
+            }
+            tap("Start voice input")
+            assertTrue(device.wait(Until.hasObject(By.desc("Send recording for transcription")), 5_000))
+            screenshot("ime-recording")
+            SystemClock.sleep(1_500)
+            tap("Send recording for transcription")
+            assertTrue(device.wait(Until.hasObject(By.text("আমি বাংলা বলি")), 15_000))
+            assertEquals(3, server.count.get())
+            assertTrue(server.requests[0].contains("/models/model-a:"))
+            assertTrue(server.requests[1].contains("/models/model-a:"))
+            assertTrue(server.requests[2].contains("/models/model-b:"))
+            assertEquals(server.requests[0].substringAfter('\n'), server.requests[1].substringAfter('\n'))
+            assertTrue(server.requests[0].contains("inline_data"))
+            assertEquals("b", repo.current().ai.preferredId)
+            screenshot("ime-voice-fallback")
+            if (device.hasObject(By.desc("Show keyboard tools"))) tap("Show keyboard tools")
+            tap("Start voice input")
+            tap("Cancel voice input")
+            assertTrue(device.wait(Until.hasObject(By.desc("Start voice input")), 5_000))
+            assertEquals(3, server.count.get())
+            assertEquals("আমি বাংলা বলি", editor.text)
+        }
     }
 }

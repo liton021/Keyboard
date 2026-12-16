@@ -1,6 +1,8 @@
 # নেটিভ Android মাইগ্রেশনের পরিকল্পনা
 
-অবস্থা: পরিকল্পনা; নেটিভ মাইগ্রেশনের বাস্তবায়ন এখনও শুরু হয়নি।
+অবস্থা: নেটিভ সোর্স ও GitHub Actions ব্যবস্থা বাস্তবায়িত; CI যাচাই চলছে।
+মূল্যায়নের সময়কার গঠন নিচে রাখা হয়েছে; বর্তমান ব্যবহার ও build নির্দেশনা
+[`README.md`](../README.md)-এ আছে।
 
 ## লক্ষ্য ও পরিবেশ
 
@@ -117,3 +119,21 @@
 নামের প্রস্তাব: **লিপিস্বর — Lipiswar Keyboard**। নাম এখনও চূড়ান্ত নয়;
 বিদ্যমান ব্যবহার যাচাই করে বেছে নিতে হবে। প্রদর্শিত নাম বাছাই মূল migration-এর
 কাজ আটকে রাখবে না এবং এর জন্য application ID বদলানোর প্রয়োজন নেই।
+
+## বাস্তবায়নের নোট
+
+- নেটিভ সংস্করণের প্রদর্শিত নাম Lipiswar Keyboard; package ও service identity
+  আগের মতো রাখা হয়েছে।
+- AGP/Gradle/Kotlin ও Compose versions নির্দিষ্ট করে রিপোতে Gradle wrapper-সহ
+  build files রাখা হয়েছে; Flutter সোর্স ও embedding সরানো হয়েছে।
+- SettingsRepository-তে এক DataStore, একই Compose settings screen-এর দুটি
+  entry point এবং live IME settings observation আছে।
+- AI health update সর্বশেষ settings-এর ওপর প্রয়োগ হয়; removed/edited AI
+  ফিরে আসে না এবং নতুন preferred choice/rules চাপা পড়ে না।
+- workflow API 24/36 emulator-এ legacy-format app থেকে installed upgrade,
+  fresh install, storage restart, actual typing ও mock-provider voice পরীক্ষা
+  চালাবে। screenshot ও screen recording-ও runner-এ তৈরি হবে।
+- আগের Flutter APK-র অস্থায়ী debug signing key রিপোতে সংরক্ষিত ছিল না।
+  নতুন স্থায়ী PKCS#12 key GitHub Secrets-এ আছে; আগের certificate-এর সঙ্গে
+  তুলনার ফল signing.txt-এ প্রকাশিত হবে। ভিন্ন certificate হলে পুরোনো APK-তে
+  সরাসরি update সম্ভব নয়, যদিও ডেটা পাওয়া গেলে importer তা নিতে পারে।

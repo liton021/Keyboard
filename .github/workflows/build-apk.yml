@@ -139,3 +139,30 @@ jobs:
           for png in "$RUNNER_TEMP/device-evidence/"*.png; do
             if [ -f "$png" ]; then gh release upload "$RELEASE_TAG" "$png" --repo "$GITHUB_REPOSITORY" --clobber; fi
           done
+
+  verified:
+    name: Record final verification result
+    if: always() && needs.build.outputs.tag != ''
+    needs: [build, device]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Attach exact-commit verification result
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.build.outputs.tag }}
+          BUILD_RESULT: ${{ needs.build.result }}
+          DEVICE_RESULT: ${{ needs.device.result }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          result = {
+              'commit': os.environ['GITHUB_SHA'],
+              'build_tests_lint': os.environ['BUILD_RESULT'],
+              'android_24_and_36': os.environ['DEVICE_RESULT'],
+              'workflow': f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}",
+          }
+          Path('verification.json').write_text(json.dumps(result, indent=2) + '\n')
+          PY
+          gh release upload "$RELEASE_TAG" verification.json --repo "$GITHUB_REPOSITORY" --clobber
+          if [ "$BUILD_RESULT" != success ] || [ "$DEVICE_RESULT" != success ]; then exit 1; fi

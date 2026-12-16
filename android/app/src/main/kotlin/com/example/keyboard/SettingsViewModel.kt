@@ -33,12 +33,7 @@ internal class SettingsViewModel(application: Application) : AndroidViewModel(ap
 
     fun setDefaultKey(value: String) = update { latest ->
         val key = value.trim()
-        latest.copy(defaultApiKey = key, ai = latest.ai.copy(backends = latest.ai.backends.map { backend ->
-            if (key.isNotEmpty() && (backend.apiKey.isBlank() ||
-                    (latest.defaultApiKey.isNotEmpty() && backend.apiKey == latest.defaultApiKey))) {
-                backend.copy(apiKey = key, failures = 0, parkedUntil = 0, lastError = "", lastErrorKind = "")
-            } else backend
-        }))
+        latest.copy(defaultApiKey = key, ai = latest.ai.withDefaultKey(latest.defaultApiKey, key))
     }
 
     fun saveBackend(originalId: String?, draft: AiBackend) = updateAi { latest ->

@@ -24,3 +24,10 @@ also bundled in the APK under `assets/`.
   Suggestions follow the supplied list order, not a verified frequency ranking.
 
 No keyboard input or learned personal data is included in these word lists.
+
+* **Hind Siliguri**: the Regular/Medium/SemiBold/Bold fonts in
+  `android/app/src/main/res/font/` are distributed under the SIL Open Font
+  License 1.1. The bundled notice is `assets/licenses/HindSiliguri-OFL.txt`.
+* **Gradle wrapper**: `gradlew`, `gradlew.bat` and
+  `gradle/wrapper/gradle-wrapper.jar` come from Gradle v8.13.0, Apache-2.0.
+  The distribution checksum is pinned in `gradle-wrapper.properties`.

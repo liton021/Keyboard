@@ -1,5 +1,11 @@
 # কিবোর্ডের পরিকল্পনা: এক সারির সাজেশন ও বাংলা টাইপিং
 
+এটি আগের typing implementation-এর ঐতিহাসিক রেকর্ড। অ্যাপ এখন নেটিভ Android-এ
+মাইগ্রেট হচ্ছে; বর্তমান build/test/preview ও signing নির্দেশনা
+[`README.md`](../README.md) এবং নেটিভ পরিকল্পনা
+[`native-migration-plan.bn.md`](native-migration-plan.bn.md)-এ আছে। নিচের পুরোনো
+Flutter build নির্দেশনা বর্তমান নেটিভ প্রজেক্টের জন্য প্রযোজ্য নয়।
+
 ## বর্তমান অগ্রগতি
 
 - **বাস্তবায়িত:** ছোট নম্বরের সংশোধন; এক সারির offline ইংরেজি/বাংলা word completion; ফোনেটিক বাংলা ও globe দিয়ে ভাষা বদল; সাধারণ password/PIN-এ সাজেশন ও মাইক বন্ধ; সংখ্যা ফিল্ডে symbol page ধরে রাখা; পুরোনো Android-এর জন্য voice-format fallback এবং পুরোনো voice result বাতিল।

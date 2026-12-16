@@ -37,6 +37,8 @@ private val Type = Typography(
 private val Light = lightColorScheme(
     primary = Color(0xFF0E6E62), onPrimary = Color.White,
     primaryContainer = Color(0xFFE3F2EE), onPrimaryContainer = Color(0xFF0A574E),
+    secondary = Color(0xFF0E6E62), onSecondary = Color.White,
+    secondaryContainer = Color(0xFFE3F2EE), onSecondaryContainer = Color(0xFF0A574E),
     background = Color(0xFFF7F8FA), onBackground = Color(0xFF101828),
     surface = Color.White, onSurface = Color(0xFF101828),
     surfaceVariant = Color(0xFFEEF1F6), onSurfaceVariant = Color(0xFF475467),
@@ -47,6 +49,8 @@ private val Light = lightColorScheme(
 private val Dark = darkColorScheme(
     primary = Color(0xFF57D9BF), onPrimary = Color(0xFF04211C),
     primaryContainer = Color(0xFF12302C), onPrimaryContainer = Color(0xFF86E8D4),
+    secondary = Color(0xFF57D9BF), onSecondary = Color(0xFF04211C),
+    secondaryContainer = Color(0xFF12302C), onSecondaryContainer = Color(0xFF86E8D4),
     background = Color(0xFF0B0F16), onBackground = Color(0xFFF2F6FB),
     surface = Color(0xFF151B24), onSurface = Color(0xFFF2F6FB),
     surfaceVariant = Color(0xFF1D2532), onSurfaceVariant = Color(0xFFB6C2D2),

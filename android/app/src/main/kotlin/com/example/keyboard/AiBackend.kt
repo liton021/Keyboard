@@ -179,6 +179,18 @@ internal data class AiSettings(
 
     fun backend(id: String): AiBackend? = backends.firstOrNull { it.id == id }
 
+    /** Rotating a default never changes an AI with its own different key. */
+    fun withDefaultKey(previous: String, next: String): AiSettings {
+        val value = next.trim()
+        if (value.isBlank()) return this
+        return copy(backends = backends.map { backend ->
+            if (backend.apiKey.isBlank() || (previous.isNotBlank() && backend.apiKey == previous.trim())) {
+                backend.copy(apiKey = value, failures = 0, parkedUntil = 0L,
+                    lastError = "", lastErrorKind = "", lastErrorAt = 0L)
+            } else backend
+        })
+    }
+
     /** Keeps ids unique, clamps the knobs, drops entries with no id at all. */
     fun normalized(): AiSettings {
         val seen = HashSet<String>()

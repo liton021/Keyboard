@@ -53,7 +53,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 /**
- * OneLiton Keyboard — the system IME, Gboard-2026 style.
+ * Lipiswar Keyboard — native English/Bengali IME.
  *
  * Layout:
  *  - one top row: tools, offline suggestions, or active voice controls
@@ -205,7 +205,7 @@ class KeyboardService : InputMethodService() {
             Log.e(TAG, "onCreateInputView failed — showing fallback view", t)
             container = null
             return TextView(this).apply {
-                text = "OneLiton Keyboard failed to start. Check: adb logcat -s OneLitonIME"
+                text = "Lipiswar Keyboard failed to start. Check: adb logcat -s OneLitonIME"
                 setTextColor(palette().keyText)
                 setBackgroundColor(palette().background)
                 setPadding(dp(16), dp(24), dp(16), dp(24))
@@ -1125,8 +1125,8 @@ class KeyboardService : InputMethodService() {
     }
 
     /**
-     * The AI chain — every provider, key and health record — from the mirrors
-     * the Flutter app and the keyboard's own settings screen write. Never
+     * The AI chain — every provider, key and health record — from the shared
+     * native settings repository. Never
      * throws: a broken config falls back to the built-in Gemini entry, so the
      * mic and the gear always have something to show and to retry on.
      */

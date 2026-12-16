@@ -458,5 +458,14 @@ fun main() {
         check(merged.backend("gemini-b-model")!!.lastSuccessAt == now)
     }
 
+    test("default key rotation fills blanks, preserves separate keys and never wipes keys") {
+        val cfg = AiSettings(backends = listOf(
+            backend("a", key = ""), backend("b", key = "old"), backend("c", key = "own"),
+        ))
+        val changed = cfg.withDefaultKey("old", " new ")
+        check(changed.backends.map { it.apiKey } == listOf("new", "new", "own"))
+        check(changed.withDefaultKey("new", " ") == changed)
+    }
+
     println("\n$passed AI failover tests passed.")
 }

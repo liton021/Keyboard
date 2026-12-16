@@ -145,11 +145,11 @@ internal object AiClient {
             throw AiCallException(AiErrorKind.NETWORK, "Could not reach ${backend.displayName}")
         }
         try {
-            conn.outputStream.use { it.write(request.body.toByteArray(Charsets.UTF_8)) }
-        } catch (t: Throwable) {
-            throw classifySend(t)
-        }
-        try {
+            try {
+                conn.outputStream.use { it.write(request.body.toByteArray(Charsets.UTF_8)) }
+            } catch (t: Throwable) {
+                throw classifySend(t)
+            }
             val code = try { conn.responseCode } catch (t: Throwable) { throw classifySend(t) }
             val raw = try {
                 (if (code in 200..299) conn.inputStream else conn.errorStream)

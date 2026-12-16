@@ -42,6 +42,8 @@ class NativeMigrationTest {
             repository.update { it.copy(theme = "light", ai = it.ai.copy(backends = emptyList())) }
             // A newer legacy timestamp must not resurrect deliberately removed AIs.
             legacyFile.writeText(AiConfigStore.encode(newer.copy(savedAt = Long.MAX_VALUE)))
+            repository.closeAndJoin()
+            repository = SettingsRepository(context, storeFile)
             assertTrue(repository.current().ai.backends.isEmpty())
             assertEquals("light", repository.current().theme)
         } finally {

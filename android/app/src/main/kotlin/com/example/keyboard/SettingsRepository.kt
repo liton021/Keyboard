@@ -12,7 +12,9 @@ import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
@@ -84,6 +86,7 @@ internal class SettingsRepository internal constructor(
         runBlocking(Dispatchers.IO) { update(transform) }
 
     internal fun close() = scope.cancel()
+    internal suspend fun closeAndJoin() { scope.coroutineContext[Job]?.cancelAndJoin() }
 
     companion object {
         @Volatile private var instance: SettingsRepository? = null

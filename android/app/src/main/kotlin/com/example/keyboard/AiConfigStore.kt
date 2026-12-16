@@ -19,7 +19,7 @@ internal object AiConfigStore {
     const val PREF_AI_CONFIG = "ai_config"
     const val AI_CONFIG_FILE = "ai_config.json"
 
-    /** The file Flutter's shared_preferences plugin writes (see [prefs]). */
+    /** Legacy shared_preferences plugin file, read only during import. */
     const val FLUTTER_PREFS_FILE = "FlutterSharedPreferences"
 
     /** Legacy keys, kept for migration + as a fallback for older code paths. */

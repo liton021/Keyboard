@@ -25,7 +25,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -38,6 +40,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.core.view.WindowCompat
 
 @Composable
 internal fun SettingsApp(model: SettingsViewModel, initialPage: String) {
@@ -67,6 +70,7 @@ internal fun SettingsApp(model: SettingsViewModel, initialPage: String) {
     }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { mic = it }
     val snackbar = remember { SnackbarHostState() }
+    val keyboardController = LocalSoftwareKeyboardController.current
     LaunchedEffect(message) {
         if (message.isNotEmpty()) {
             snackbar.showSnackbar(message, duration = SnackbarDuration.Long)
@@ -75,6 +79,13 @@ internal fun SettingsApp(model: SettingsViewModel, initialPage: String) {
     }
     BackHandler(enabled = page != "home") { page = "home" }
     KeyboardAppTheme(settings.theme) {
+        val lightBars = MaterialTheme.colorScheme.background.luminance() > 0.5f
+        SideEffect {
+            WindowCompat.getInsetsController(activity.window, activity.window.decorView).apply {
+                isAppearanceLightStatusBars = lightBars
+                isAppearanceLightNavigationBars = lightBars
+            }
+        }
         Scaffold(
             snackbarHost = { SnackbarHost(snackbar) },
             containerColor = MaterialTheme.colorScheme.background,
@@ -85,7 +96,7 @@ internal fun SettingsApp(model: SettingsViewModel, initialPage: String) {
                         Triple("voice", "Voice", Icons.Outlined.MicNone),
                         Triple("keyboard", "Keyboard", Icons.Outlined.Tune),
                     ).forEach { (id, label, icon) ->
-                        NavigationBarItem(selected = page == id, onClick = { page = id },
+                        NavigationBarItem(selected = page == id, onClick = { keyboardController?.hide(); page = id },
                             icon = { Icon(icon, null) }, label = { Text(label) },
                             modifier = Modifier.testTag("nav_$id"))
                     }

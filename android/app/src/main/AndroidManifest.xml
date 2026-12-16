@@ -17,7 +17,7 @@
             android:exported="true"
             android:launchMode="singleTop"
             android:hardwareAccelerated="true"
-            android:windowSoftInputMode="adjustResize">
+            android:windowSoftInputMode="stateAlwaysHidden|adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -31,7 +31,7 @@
         <activity
             android:name=".AiSettingsActivity"
             android:exported="false"
-            android:windowSoftInputMode="adjustResize" />
+            android:windowSoftInputMode="stateAlwaysHidden|adjustResize" />
 
         <!-- The system keyboard (IME) itself. The user enables it in
              Settings -> System -> Languages & input -> Virtual keyboard. -->
