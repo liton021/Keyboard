@@ -467,5 +467,12 @@ fun main() {
         check(changed.withDefaultKey("new", " ") == changed)
     }
 
+    test("text-only AIs are described accurately instead of called cooling") {
+        val cfg = AiSettings(backends = listOf(backend("text-only", acceptsAudio = false)))
+        check(AiFailover.plan(cfg, now, true).isEmpty())
+        check(AiFailover.statusLine(cfg, now, true) == "Choose an audio-capable AI")
+        check(AiFailover.statusLine(cfg, now, false) == "1 AI ✓ · 1 AI only")
+    }
+
     println("\n$passed AI failover tests passed.")
 }

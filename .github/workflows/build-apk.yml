@@ -32,6 +32,8 @@ jobs:
           packages: platform-tools
           log-accepted-android-sdk-licenses: false
       - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: ${{ github.event_name == 'pull_request' }}
       - name: Android SDK and regression compiler
         run: |
           sdkmanager 'platforms;android-36' 'build-tools;36.0.0'

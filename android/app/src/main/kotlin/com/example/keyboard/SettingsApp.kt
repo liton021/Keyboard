@@ -13,6 +13,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -71,6 +72,12 @@ internal fun SettingsApp(model: SettingsViewModel, initialPage: String) {
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { mic = it }
     val snackbar = remember { SnackbarHostState() }
     val keyboardController = LocalSoftwareKeyboardController.current
+    val listState = rememberLazyListState()
+    val imeVisible = WindowInsets.isImeVisible
+    LaunchedEffect(page) { listState.scrollToItem(0) }
+    LaunchedEffect(imeVisible, page) {
+        if (imeVisible && page == "home") listState.animateScrollToItem(2)
+    }
     LaunchedEffect(message) {
         if (message.isNotEmpty()) {
             snackbar.showSnackbar(message, duration = SnackbarDuration.Long)
@@ -87,10 +94,11 @@ internal fun SettingsApp(model: SettingsViewModel, initialPage: String) {
             }
         }
         Scaffold(
+            modifier = Modifier.imePadding(),
             snackbarHost = { SnackbarHost(snackbar) },
             containerColor = MaterialTheme.colorScheme.background,
             bottomBar = {
-                NavigationBar {
+                if (!imeVisible) NavigationBar {
                     listOf(
                         Triple("home", "Home", Icons.Outlined.Keyboard),
                         Triple("voice", "Voice", Icons.Outlined.MicNone),
@@ -105,6 +113,7 @@ internal fun SettingsApp(model: SettingsViewModel, initialPage: String) {
         ) { insets ->
             Box(Modifier.fillMaxSize().padding(insets), contentAlignment = Alignment.TopCenter) {
                 LazyColumn(
+                    state = listState,
                     modifier = Modifier.widthIn(max = 640.dp).fillMaxSize().testTag("settings_list"),
                     contentPadding = PaddingValues(20.dp, 20.dp, 20.dp, 28.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp),

@@ -32,6 +32,7 @@ class NativeUiTest {
     private fun reset() {
         repo.updateBlocking { it.copy(haptics = true, sound = false, theme = "light", language = "en",
             defaultApiKey = "", ai = AiSettings.EMPTY) }
+        compose.waitUntil(5_000) { repo.state.value.theme == "light" && repo.state.value.language == "en" }
         compose.waitForIdle()
     }
 
@@ -90,7 +91,7 @@ class NativeUiTest {
         assertTrue(editor.text.contains("আমি"))
         screenshot("ime-bangla-light")
         repo.updateBlocking { it.copy(theme = "dark") }
-        SystemClock.sleep(500)
+        compose.waitUntil(5_000) { repo.state.value.theme == "dark" }
         device.waitForIdle()
         screenshot("ime-bangla-dark")
         tap("Show keyboard tools")

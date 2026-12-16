@@ -299,6 +299,7 @@ internal object AiFailover {
     fun statusLine(settings: AiSettings, now: Long, needAudio: Boolean): String {
         val configured = settings.backends.filter { it.isConfigured }
         if (configured.isEmpty()) return "No AI set up"
+        if (needAudio && configured.none { it.acceptsAudio }) return "Choose an audio-capable AI"
         val live = ready(settings, now, needAudio).size
         val parked = configured.count { it.isParked(now) }
         if (live == 0) return "All ${configured.size} AIs cooling · retrying soon"
