@@ -74,9 +74,16 @@ internal fun SettingsApp(model: SettingsViewModel, initialPage: String) {
     val keyboardController = LocalSoftwareKeyboardController.current
     val listState = rememberLazyListState()
     val imeVisible = WindowInsets.isImeVisible
-    LaunchedEffect(page) { listState.scrollToItem(0) }
+    val firstPage = remember { mutableStateOf(true) }
+    LaunchedEffect(page) {
+        if (firstPage.value) firstPage.value = false else listState.scrollToItem(0)
+    }
     LaunchedEffect(imeVisible, page) {
-        if (imeVisible && page == "home") listState.animateScrollToItem(2)
+        if (imeVisible && page == "home") {
+            // Let the LazyColumn complete layout before asking it to scroll.
+            withFrameNanos { }
+            listState.animateScrollToItem(2)
+        }
     }
     LaunchedEffect(message) {
         if (message.isNotEmpty()) {
