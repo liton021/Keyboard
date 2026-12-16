@@ -2,7 +2,16 @@
 set -euo pipefail
 API_LEVEL="$1"
 EVIDENCE="$RUNNER_TEMP/device-evidence"
+RECORDING_DONE="$RUNNER_TEMP/recording-pulled-api-${API_LEVEL}"
 mkdir -p "$EVIDENCE"
+finish_recording() {
+  [ -f "$RECORDING_DONE" ] && return 0
+  # Give screenrecord time to finalize the MP4 (moov atom) after SIGINT.
+  adb shell pkill -2 screenrecord >/dev/null 2>&1 || true
+  sleep 3
+  adb pull /sdcard/native-preview.mp4 "$EVIDENCE/api-${API_LEVEL}-preview.mp4" >> "$EVIDENCE/screenrecord-api-${API_LEVEL}.log" 2>&1 || true
+  touch "$RECORDING_DONE"
+}
 collect() {
   adb logcat -d > "$EVIDENCE/logcat-api-${API_LEVEL}.txt" || true
   adb pull /sdcard/Android/data/com.example.keyboard/files/Pictures/previews "$RUNNER_TEMP/device-previews" || true
@@ -11,7 +20,10 @@ collect() {
       if [ -f "$image" ]; then cp "$image" "$EVIDENCE/api-${API_LEVEL}-$(basename "$image")"; fi
     done
   fi
-  adb exec-out screencap -p > "$EVIDENCE/api-${API_LEVEL}-last-screen.png" || true
+  if [ ! -f "$EVIDENCE/api-${API_LEVEL}-last-screen.png" ]; then
+    adb exec-out screencap -p > "$EVIDENCE/api-${API_LEVEL}-last-screen.png" || true
+  fi
+  finish_recording
 }
 trap collect EXIT
 adb shell wm size 1080x1920
@@ -35,8 +47,6 @@ run_tests() {
 run_tests com.example.keyboard.UpgradeSmokeTest "$EVIDENCE/upgrade-api-${API_LEVEL}.txt"
 run_tests com.example.keyboard.NativeMigrationTest,com.example.keyboard.NativeUiTest "$EVIDENCE/instrumentation-api-${API_LEVEL}.txt"
 collect
-adb shell pkill -2 screenrecord || true
-adb pull /sdcard/native-preview.mp4 "$EVIDENCE/api-${API_LEVEL}-preview.mp4" || true
 adb shell am force-stop com.example.keyboard
 adb shell pm clear com.example.keyboard
 run_tests com.example.keyboard.FreshInstallSmokeTest "$EVIDENCE/fresh-install-api-${API_LEVEL}.txt"

@@ -48,7 +48,6 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.core.view.WindowCompat
-import kotlinx.coroutines.launch
 
 @Composable
 internal fun SettingsApp(model: SettingsViewModel, initialPage: String) {
@@ -80,7 +79,6 @@ internal fun SettingsApp(model: SettingsViewModel, initialPage: String) {
     val snackbar = remember { SnackbarHostState() }
     val keyboardController = LocalSoftwareKeyboardController.current
     val scrollState = rememberScrollState()
-    val scope = rememberCoroutineScope()
     val typingPanel = remember { BringIntoViewRequester() }
     val density = LocalDensity.current
     // On some Android versions the IME resizes the activity window (adjustResize)
@@ -194,9 +192,6 @@ internal fun SettingsApp(model: SettingsViewModel, initialPage: String) {
                                     textSize = 18f
                                     inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
                                     setPadding(12, 12, 12, 12)
-                                    setOnFocusChangeListener { _, hasFocus ->
-                                        if (hasFocus) scope.launch { typingPanel.bringIntoView() }
-                                    }
                                 } }, update = { it.setTextColor(foreground); it.setHintTextColor(hintColor) },
                                     modifier = Modifier.fillMaxWidth().heightIn(min = 128.dp))
                             }

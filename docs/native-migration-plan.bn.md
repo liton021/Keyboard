@@ -1,9 +1,13 @@
 # নেটিভ Android মাইগ্রেশনের পরিকল্পনা
 
 অবস্থা: নেটিভ সোর্স, Gradle build, DataStore repository, Compose settings app,
-IME integration ও GitHub Actions ব্যবস্থা বাস্তবায়িত; API 24/36 emulator
-যাচাই CI-তে চলছে। মূল্যায়নের সময়কার গঠন নিচে রাখা হয়েছে; বর্তমান ব্যবহার ও
-build নির্দেশনা [`README.md`](../README.md)-এ আছে।
+IME integration ও GitHub Actions ব্যবস্থা বাস্তবায়িত এবং API 24 ও API 36
+emulator-এ যাচাই সম্পন্ন। installed upgrade, fresh install, shared settings,
+English/বাংলা typing, voice retry/fallback/cancel, screenshot, large-font ও
+screen recording পরীক্ষা CI-তে সফল হয়েছে; প্রতিটি যাচাইকৃত commit-এর ফল সেই
+commit-এর `native-ci-*` release-এর `verification.json` ও device evidence-এ
+রাখা হয়। মূল্যায়নের সময়কার গঠন নিচে রাখা হয়েছে; বর্তমান ব্যবহার ও build
+নির্দেশনা [`README.md`](../README.md)-এ আছে।
 
 ## লক্ষ্য ও পরিবেশ
 
@@ -141,7 +145,12 @@ package ও service identity আগের মতোই আছে।
   ফিরে আসে না এবং নতুন preferred choice/rules চাপা পড়ে না।
 - workflow API 24/36 emulator-এ legacy-format app থেকে installed upgrade,
   fresh install, storage restart, actual typing ও mock-provider voice পরীক্ষা
-  চালাবে। screenshot ও screen recording-ও runner-এ তৈরি হবে।
+  চালায়। screenshot, বড় font preview ও screen recording runner-এ তৈরি হয়।
+- Android প্রথম layout-এ EditText-কে focus দিলেও focus listener দিয়ে অটো-স্ক্রল
+  হয় না; তাই app সবসময় উপরের header থেকে খোলে। IME খুললে insets/দৃশ্যমান
+  উচ্চতা দেখে নিচের navigation bar লুকিয়ে typing preview keyboard-এর ওপরে
+  আনা হয়। Compose পরীক্ষায় UiAutomator/IME-চালিত layout পরিবর্তনের জন্য test
+  clock আলাদাভাবে pump করা হয়।
 - আগের Flutter APK-র অস্থায়ী debug signing key রিপোতে সংরক্ষিত ছিল না।
   নতুন স্থায়ী PKCS#12 key GitHub Secrets-এ আছে; আগের certificate-এর সঙ্গে
   তুলনার ফল signing.txt-এ প্রকাশিত হবে। ভিন্ন certificate হলে পুরোনো APK-তে
