@@ -30,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -81,14 +82,27 @@ internal fun SettingsApp(model: SettingsViewModel, initialPage: String) {
     val scope = rememberCoroutineScope()
     val typingPanel = remember { BringIntoViewRequester() }
     val density = LocalDensity.current
-    val imeVisible = WindowInsets.ime.getBottom(density) > 0
+    // On some Android versions the IME resizes the activity window (adjustResize)
+    // instead of reporting IME insets to Compose. Track the content height as well
+    // as the insets so both paths hide the bottom bar and expose the preview.
+    var viewportHeight by remember { mutableStateOf(0) }
+    var fullViewportHeight by remember { mutableStateOf(0) }
+    val keyboardThreshold = with(density) { 80.dp.roundToPx() }
+    val keyboardResized = viewportHeight > 0 && fullViewportHeight > 0 &&
+        viewportHeight < fullViewportHeight - keyboardThreshold
+    val imeBottom = WindowInsets.ime.getBottom(density)
+    val imeVisible = imeBottom > 0 || keyboardResized
     val firstPage = remember { mutableStateOf(true) }
     LaunchedEffect(page) {
         if (firstPage.value) firstPage.value = false else scrollState.scrollTo(0)
     }
-    LaunchedEffect(imeVisible, page) {
+    LaunchedEffect(imeVisible) {
+        android.util.Log.d("LipiswarSettings",
+            "imeVisible=$imeVisible imeBottom=$imeBottom viewport=$viewportHeight/$fullViewportHeight")
+    }
+    LaunchedEffect(imeVisible, imeBottom, viewportHeight, page) {
         if (imeVisible && page == "home") {
-            // Keep the focused typing preview above the keyboard.
+            // Wait for the bottom bar/layout update, then keep the preview above the keyboard.
             withFrameNanos { }
             typingPanel.bringIntoView()
         }
@@ -109,7 +123,10 @@ internal fun SettingsApp(model: SettingsViewModel, initialPage: String) {
             }
         }
         Scaffold(
-            modifier = Modifier.imePadding(),
+            modifier = Modifier.fillMaxSize().imePadding().onSizeChanged { size ->
+                if (size.height > fullViewportHeight) fullViewportHeight = size.height
+                viewportHeight = size.height
+            },
             snackbarHost = { SnackbarHost(snackbar) },
             containerColor = MaterialTheme.colorScheme.background,
             bottomBar = {
