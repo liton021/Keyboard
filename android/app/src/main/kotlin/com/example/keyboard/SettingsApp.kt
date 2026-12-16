@@ -31,6 +31,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -85,8 +86,11 @@ internal fun SettingsApp(model: SettingsViewModel, initialPage: String) {
     // On some Android versions the IME resizes the activity window (adjustResize)
     // instead of reporting IME insets to Compose. Track the content height as well
     // as the insets so both paths hide the bottom bar and expose the preview.
-    var viewportHeight by remember { mutableStateOf(0) }
-    var fullViewportHeight by remember { mutableStateOf(0) }
+    // Reset the height baseline when orientation changes so a landscape window
+    // is never mistaken for a portrait window shrunk by the keyboard.
+    val orientation = LocalConfiguration.current.orientation
+    var viewportHeight by remember(orientation) { mutableStateOf(0) }
+    var fullViewportHeight by remember(orientation) { mutableStateOf(0) }
     val keyboardThreshold = with(density) { 80.dp.roundToPx() }
     val keyboardResized = viewportHeight > 0 && fullViewportHeight > 0 &&
         viewportHeight < fullViewportHeight - keyboardThreshold

@@ -24,7 +24,21 @@ class NativeUiTest {
     private val device get() = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
     private val repo get() = SettingsRepository.get(compose.activity)
 
+    /**
+     * Compose test rules drive recomposition with a test clock. UiAutomator gestures and IME
+     * window resizes happen outside those APIs, so pump the Compose clock explicitly while
+     * waiting for IME-driven layout changes.
+     */
+    private fun pumpCompose(millis: Long = 320) {
+        repeat(2) {
+            compose.waitForIdle()
+            compose.mainClock.advanceTimeBy(millis)
+        }
+        compose.waitForIdle()
+    }
+
     private fun screenshot(name: String) {
+        pumpCompose()
         device.waitForIdle()
         val folder = File(compose.activity.getExternalFilesDir(Environment.DIRECTORY_PICTURES), "previews")
         folder.mkdirs()
@@ -45,6 +59,7 @@ class NativeUiTest {
         val deadline = SystemClock.uptimeMillis() + timeoutMs
         var last = ""
         while (true) {
+            pumpCompose()
             val node = previewNode()
             if (node != null) {
                 val text = try { node.text } catch (_: StaleObjectException) { null }
@@ -99,6 +114,7 @@ class NativeUiTest {
         assertNotNull(editor)
         editor.click()
         assertTrue(device.wait(Until.hasObject(By.desc("Switch English and Bangla; hold for keyboard picker")), 5_000))
+        pumpCompose()
         fun tap(description: String) {
             val key = device.wait(Until.findObject(By.desc(description)), 5_000)
             assertNotNull("Key missing: $description", key)
@@ -138,6 +154,7 @@ class NativeUiTest {
             val editor = device.wait(Until.findObject(By.desc("Typing preview")), 5_000)
             assertNotNull(editor)
             editor.click()
+            pumpCompose()
             fun tap(label: String) {
                 val view = device.wait(Until.findObject(By.desc(label)), 5_000)
                 assertNotNull("Missing voice control: $label", view)
