@@ -45,6 +45,12 @@ import com.example.keyboard.KeyboardLayout.shiftLongPress
 import java.io.File
 import java.util.Locale
 import java.util.concurrent.Executors
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
 
 /**
  * OneLiton Keyboard — the system IME, Gboard-2026 style.
@@ -59,6 +65,7 @@ import java.util.concurrent.Executors
 class KeyboardService : InputMethodService() {
 
     private val handler = Handler(Looper.getMainLooper())
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private var container: LinearLayout? = null
     private var enterKey: KeyView? = null
@@ -146,6 +153,22 @@ class KeyboardService : InputMethodService() {
             previous?.uncaughtException(thread, throwable)
         }
         loadPrefs()
+        serviceScope.launch {
+            SettingsRepository.get(this@KeyboardService).state.collectLatest { prefs ->
+                val visualChange = themeMode != prefs.theme || keyboardLanguage.code != prefs.language
+                hapticsEnabled = prefs.haptics
+                soundEnabled = prefs.sound
+                themeMode = prefs.theme
+                if (keyboardLanguage.code != prefs.language) {
+                    finishComposition()
+                    keyboardLanguage = KeyboardLanguage.fromCode(prefs.language)
+                    typingMode = false
+                }
+                aiSettings = prefs.ai
+                aiReadyCount = AiFailover.ready(prefs.ai, System.currentTimeMillis(), true).size
+                if (visualChange) rebuild() else refreshToolbar()
+            }
+        }
         loadPhoneticEngine()
         loadSuggestionsInBackground()
     }
@@ -158,6 +181,7 @@ class KeyboardService : InputMethodService() {
         cancelVoice()
         composition.finish(currentInputConnection?.let(::composingEditor))
         suggestionExecutor.shutdownNow()
+        serviceScope.cancel()
         super.onDestroy()
     }
 
@@ -523,7 +547,7 @@ class KeyboardService : InputMethodService() {
             rebuild()
         }
         val emoji = makeKey(weight = 1f, wide = true, iconRes = R.drawable.ic_sticker, rowHeightDp = BOTTOM_ROW_DP) {
-            Log.d(TAG, "emoji page: not implemented yet")
+            Toast.makeText(this, "Emoji input is coming in a later update.", Toast.LENGTH_SHORT).show()
         }
         val globe = makeKey(weight = 1f, wide = true, iconRes = R.drawable.ic_globe, rowHeightDp = BOTTOM_ROW_DP) {
             switchLanguage()
@@ -783,7 +807,8 @@ class KeyboardService : InputMethodService() {
     private fun startRecording() {
         if (!editorPolicy.voice) return
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            showVoiceStatus("Allow the microphone in the OneLiton app settings")
+            openAiSettings()
+            showVoiceStatus("Allow microphone access in voice settings")
             return
         }
         val settings = loadAiConfig()
@@ -907,7 +932,7 @@ class KeyboardService : InputMethodService() {
                     !stamp.isCurrent(editorSessionId, voiceRequestId, !destroyed, true)
                 },
                 onAttempt = { backend, backendIndex, attemptIndex ->
-                    announceAttempt(backend.displayName, backendIndex, chain.size, attemptIndex, settings.attemptsPerBackend)
+                    announceAttempt(stamp, backend.displayName, backendIndex, chain.size, attemptIndex, settings.attemptsPerBackend)
                 }
             ) { backend ->
                 val startedAt = System.currentTimeMillis()
@@ -931,13 +956,11 @@ class KeyboardService : InputMethodService() {
             }
             // Health is recorded even if the user walked off mid-chain, so the
             // next message starts from the AI that actually works.
-            val updated = AiFailover.applyOutcome(settings, result, System.currentTimeMillis())
-            if (updated != settings) {
-                try {
-                    AiConfigStore.saveHealth(context, updated)
-                } catch (t: Throwable) {
-                    Log.e(TAG, "voice: could not save AI health", t)
-                }
+            val updated = try {
+                AiConfigStore.saveHealth(context, settings, result)
+            } catch (t: Throwable) {
+                Log.e(TAG, "voice: could not save AI health", t)
+                AiFailover.applyOutcome(settings, result, System.currentTimeMillis())
             }
             aiSettings = updated
             if (result.cancelled) {
@@ -999,6 +1022,7 @@ class KeyboardService : InputMethodService() {
      * "Retrying AI 2/3 (try 2/2) · GPT-4o", so the wait is explained.
      */
     private fun announceAttempt(
+        stamp: AsyncStamp,
         label: String,
         backendIndex: Int,
         backendTotal: Int,
@@ -1006,8 +1030,9 @@ class KeyboardService : InputMethodService() {
         attemptsPerBackend: Int
     ) {
         handler.post {
-            if (voiceState != VoiceState.TRANSCRIBING) return@post
-            voiceAttemptFallback = backendIndex > 1
+            if (voiceState != VoiceState.TRANSCRIBING ||
+                !stamp.isCurrent(editorSessionId, voiceRequestId, !destroyed, editorPolicy.voice)) return@post
+            voiceAttemptFallback = backendIndex > 1 || attemptIndex > 1
             voiceAttemptNote = when {
                 backendTotal > 1 && attemptIndex > 1 ->
                     "Retrying AI $backendIndex/$backendTotal · $label (try $attemptIndex/$attemptsPerBackend)"
@@ -1076,8 +1101,12 @@ class KeyboardService : InputMethodService() {
                 color = p.bad
             }
             aiReadyCount == 0 -> {
-                msg = "No key — tap the gear to add an AI"
-                color = p.bad
+                msg = when {
+                    !aiSettings.hasUsableBackend -> "No key — tap the gear to add an AI"
+                    aiSettings.configuredBackends.none { it.acceptsAudio } -> "Choose an audio-capable AI in voice settings"
+                    else -> "AIs cooling down — tap the mic to retry"
+                }
+                color = if (aiSettings.hasUsableBackend) p.warn else p.bad
             }
         }
         if (editorPolicy.voice && voiceState == VoiceState.IDLE &&
@@ -1384,11 +1413,8 @@ class KeyboardService : InputMethodService() {
     }
 
     private fun saveLanguage() {
-        val prefs = getSharedPreferences(AiConfigStore.FLUTTER_PREFS_FILE, Context.MODE_PRIVATE)
-        prefs.edit().putString("flutter.$kPrefLanguage", keyboardLanguage.code).commit()
-        // Mirror to the legacy file too, so either reader sees the choice.
-        getSharedPreferences("${packageName}_preferences", Context.MODE_PRIVATE)
-            .edit().putString(kPrefLanguage, keyboardLanguage.code).apply()
+        val code = keyboardLanguage.code
+        SettingsRepository.get(this).updateBlocking { it.copy(language = code) }
     }
 
     /** Keep Android's selected subtype in sync when the platform permits it. */
@@ -1453,34 +1479,14 @@ class KeyboardService : InputMethodService() {
         handler.removeCallbacks(backspaceRepeat)
     }
 
-    /**
-     * Reads the same prefs the Flutter settings app writes.
-     *
-     * The Flutter `shared_preferences` plugin keeps its values in
-     * `FlutterSharedPreferences` with a `flutter.` prefix — NOT in
-     * `<package>_preferences`. Reading the wrong file was why app settings
-     * (key, haptics, theme) looked like they were never saved. The old file is
-     * still checked as a fallback so an earlier build's values survive.
-     */
+    /** Read the same native repository used by both settings entry points. */
     private fun loadPrefs() {
         try {
-            val pluginPrefs = getSharedPreferences(AiConfigStore.FLUTTER_PREFS_FILE, Context.MODE_PRIVATE)
-            val legacyPrefs =
-                getSharedPreferences("${packageName}_preferences", Context.MODE_PRIVATE)
-
-            fun readBool(key: String, fallback: Boolean): Boolean =
-                pluginPrefs.getBoolean("flutter.$key", legacyPrefs.getBoolean(key, fallback))
-
-            fun readString(key: String, fallback: String): String =
-                pluginPrefs.getString("flutter.$key", null)
-                    ?: pluginPrefs.getString(key, null)
-                    ?: legacyPrefs.getString(key, null)
-                    ?: fallback
-
-            hapticsEnabled = readBool(kPrefHaptics, true)
-            soundEnabled = readBool(kPrefSound, false)
-            themeMode = readString(kPrefTheme, "system")
-            keyboardLanguage = KeyboardLanguage.fromCode(readString(kPrefLanguage, "en"))
+            val prefs = SettingsRepository.get(this).current()
+            hapticsEnabled = prefs.haptics
+            soundEnabled = prefs.sound
+            themeMode = prefs.theme
+            keyboardLanguage = KeyboardLanguage.fromCode(prefs.language)
             Log.d(TAG, "prefs: haptics=$hapticsEnabled sound=$soundEnabled theme=$themeMode lang=$keyboardLanguage")
         } catch (t: Throwable) {
             Log.e(TAG, "loadPrefs failed", t)

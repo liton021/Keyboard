@@ -426,5 +426,37 @@ fun main() {
         check(edited.backend("gemini-b-model")!!.isParked(now))
     }
 
+    test("health updates keep edits, removed AIs and an explicit preferred choice") {
+        val sent = config("a-model", "b-model", "c-model")
+        val result = AiFailover.run(AiFailover.plan(sent, now, true)) { b ->
+            if (b.model == "a-model") AiOutcome.Failure(AiErrorKind.AUTH, "rejected", 5)
+            else AiOutcome.Success("ok", 10)
+        }
+        val latest = sent.copy(
+            backends = sent.backends.filterNot { it.model == "a-model" }.map {
+                if (it.model == "b-model") it.copy(apiKey = "new-key") else it
+            },
+            preferredId = "gemini-c-model", attemptsPerBackend = 3,
+        )
+        val merged = AiFailover.mergeOutcome(latest, sent, result, now)
+        check(merged == latest)
+        check(merged.backends.none { it.model == "a-model" })
+        check(merged.backend("gemini-b-model")!!.apiKey == "new-key")
+    }
+
+    test("health merges onto current rules and preserves a newer preferred AI") {
+        val sent = config("a-model", "b-model", "c-model")
+        val result = AiFailover.run(AiFailover.plan(sent, now, true)) { b ->
+            if (b.model == "a-model") AiOutcome.Failure(AiErrorKind.NETWORK, "down", 5)
+            else AiOutcome.Success("ok", 10)
+        }
+        val latest = sent.copy(preferredId = "gemini-c-model", attemptsPerBackend = 3, cooldownMs = 30_000)
+        val merged = AiFailover.mergeOutcome(latest, sent, result, now)
+        check(merged.preferredId == "gemini-c-model")
+        check(merged.attemptsPerBackend == 3)
+        check(merged.backend("gemini-a-model")!!.parkedUntil == now + 30_000)
+        check(merged.backend("gemini-b-model")!!.lastSuccessAt == now)
+    }
+
     println("\n$passed AI failover tests passed.")
 }

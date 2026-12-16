@@ -202,17 +202,42 @@ internal object AiFailover {
                 is AiOutcome.Failure ->
                     // Every retry of one AI in this message counts as ONE strike:
                     // the retry exists to survive a blip, not to double a penalty.
-                    if (isFirstFailureOf(out, attempt, result)) markFailure(out, attempt, now) else out
+                    if (isFirstFailureOf(attempt, result)) markFailure(out, attempt, now) else out
             }
         }
         return out
     }
 
     /** True when this attempt is the first failure of its backend in the run. */
-    private fun isFirstFailureOf(settings: AiSettings, attempt: AiAttempt, result: RunResult): Boolean =
+    private fun isFirstFailureOf(attempt: AiAttempt, result: RunResult): Boolean =
         result.attempts
             .filter { it.backendId == attempt.backendId }
             .firstOrNull { it.outcome is AiOutcome.Failure } === attempt
+
+    /** Apply health to current data without resurrecting removed/edited AIs. */
+    fun mergeOutcome(
+        latest: AiSettings,
+        sent: AiSettings,
+        result: RunResult,
+        now: Long,
+        promoteWinner: Boolean = true,
+    ): AiSettings {
+        fun unchanged(id: String): Boolean {
+            val before = sent.backend(id) ?: return false
+            val current = latest.backend(id) ?: return false
+            return before.kind == current.kind && before.model == current.model &&
+                before.apiKey == current.apiKey && before.baseUrl == current.baseUrl &&
+                before.enabled == current.enabled && before.acceptsAudio == current.acceptsAudio
+        }
+        val attempts = result.attempts.filter { unchanged(it.backendId) }
+        if (attempts.isEmpty()) return latest
+        val winner = result.backend?.takeIf { unchanged(it.id) }
+        val merged = applyOutcome(latest, result.copy(backend = winner, attempts = attempts), now)
+        // An explicit user choice made while this request ran wins over health.
+        return if (!promoteWinner || latest.preferredId != sent.preferredId) {
+            merged.copy(preferredId = latest.preferredId)
+        } else merged
+    }
 
     /** "Reset health": forget every failure so all AIs are tried again. */
     fun clearHealth(settings: AiSettings): AiSettings = settings.copy(

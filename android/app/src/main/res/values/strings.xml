@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">OneLiton Keyboard</string>
-    <string name="ime_label">OneLiton Keyboard</string>
+    <string name="app_name">Lipiswar Keyboard</string>
+    <string name="ime_label">Lipiswar Keyboard</string>
     <string name="ime_subtype_label">English</string>
     <string name="ime_subtype_bangla">বাংলা</string>
 </resources>

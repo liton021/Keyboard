@@ -1,0 +1,119 @@
+# নেটিভ Android মাইগ্রেশনের পরিকল্পনা
+
+অবস্থা: পরিকল্পনা; নেটিভ মাইগ্রেশনের বাস্তবায়ন এখনও শুরু হয়নি।
+
+## লক্ষ্য ও পরিবেশ
+
+- Flutter settings app-কে সম্পূর্ণ নেটিভ Android app-এ নেওয়া। Kotlin প্রধান
+  ভাষা হবে; প্রয়োজনমতো Java component/library একই প্রজেক্টে ব্যবহার করা যাবে।
+- বর্তমান Kotlin IME, বাংলা ফোনেটিক, offline suggestions এবং AI failover কোড
+  মাইগ্রেশনের ভিত্তি হবে। প্রথম নেটিভ সংস্করণে বর্তমান সুবিধাগুলো বজায় রাখতে হবে।
+- **স্থানীয় পরিবেশে Android SDK, JDK, Gradle বা emulator থাকার ওপর কোনো কাজ
+  নির্ভর করবে না। compilation, automated test, UI preview, APK/AAB build এবং
+  release verification সব GitHub Actions workflow-তে চলবে।**
+- স্থানীয় কাজ হবে সোর্স সম্পাদনা, Git ব্যবহার এবং GitHub থেকে workflow report,
+  screenshot ও recording নিয়ে পর্যালোচনা। স্থানীয় build বা emulator চালানো
+  গ্রহণযোগ্যতার শর্ত হবে না।
+
+## বর্তমান গঠন থেকে সিদ্ধান্ত
+
+- `KeyboardService`, `KeyView`, phonetic/composition/suggestion engines,
+  recorder এবং AI client/failover ইতিমধ্যেই Kotlin-এ আছে।
+- `lib/main.dart` settings UI এবং `lib/ai_config.dart` একই AI document-এর Dart
+  প্রতিরূপ চালায়; নেটিভে এদের কাজ এক ব্যবস্থায় আসবে।
+- `AiSettingsActivity` নেটিভ হলেও Flutter UI-র edit, enabled/audio controls-সহ
+  সব সুবিধা দেয় না। এটিকে সরাসরি একমাত্র settings app করলেই সমতা হবে না।
+- Gradle build files ও wrapper বর্তমানে রিপোতে নেই; CI-তে `flutter create`
+  চালিয়ে তৈরি হয়। সম্পূর্ণ নেটিভ Gradle প্রজেক্ট রিপোতে রাখতে হবে।
+- UI প্রস্তাব: settings app-এ Jetpack Compose/Material 3; IME-তে বর্তমান
+  Android Views ও `KeyView`।
+- একটি কেন্দ্রীয় নেটিভ settings repository থাকবে। Android DataStore-এ যাওয়ার
+  সময় পুরোনো Flutter preferences ও JSON থেকে তথ্য স্থানান্তর করতে হবে।
+
+## বাস্তবায়নের ক্রম
+
+1. **বর্তমান আচরণ ও CI-এর ভিত্তি।** আলাদা migration branch, সুবিধা/ত্রুটির
+   তালিকা, আগের APK-এর package/service identity, version এবং signing
+   compatibility যাচাই। feature branch/PR ও manual run থেকে CI চালানোর ব্যবস্থা।
+2. **নেটিভ build।** Gradle wrapper, Android build configuration ও launcher
+   resources যোগ করে GitHub Actions-এ Flutter ছাড়া একটি প্রাথমিক APK বানানো।
+   এই APK থেকে emulator-এ app/IME খোলা ও screenshot নেওয়ার প্রথম পরীক্ষা।
+3. **সেটিংস ও পুরোনো তথ্য স্থানান্তর।** একই repository দিয়ে app/IME-এর
+   read/update, একবার সফল migration, process restart-এর পরে তথ্য বজায় থাকা
+   এবং সমসাময়িক health update-এ ব্যবহারকারীর নতুন পরিবর্তন অক্ষত রাখা।
+4. **সম্পূর্ণ নেটিভ settings UI।** enable/select keyboard, permission,
+   appearance, feedback ও সম্পূর্ণ AI manager। launcher এবং keyboard gear একই
+   AI settings ব্যবহার করবে। প্রতিটি নতুন screen-এর CI screenshot ও UI test।
+5. **Flutter অপসারণ ও গ্রহণযোগ্যতার পরীক্ষা।** সুবিধাগুলো কাজ করা নিশ্চিত হলে
+   Dart/pubspec/embedding/MethodChannel সরানো; font/license Android resources-এ
+   স্থানান্তর; Gradle-ভিত্তিক সব checks এবং APK/AAB release verification।
+6. **পরের উন্নয়ন।** migration-এর গ্রহণযোগ্যতা পূরণের পরে emoji, উন্নত
+   suggestions ও অন্যান্য নতুন সুবিধা পৃথক পরিবর্তন হিসেবে বাস্তবায়ন।
+
+প্রতিটি ধাপ ছোট commit-এ থাকবে। যে commit পরীক্ষা হবে, তার workflow run এবং
+ফল সেই commit-এর সঙ্গে যুক্ত থাকবে।
+
+## GitHub Actions-এ যাচাই
+
+| যাচাই | workflow-তে কাজ | পর্যালোচনার ফল |
+|---|---|---|
+| Toolchain | নির্দিষ্ট সামঞ্জস্যপূর্ণ JDK/Gradle/Android SDK versions setup | পুনরায় চালানো যায় এমন build configuration |
+| Logic ও storage | Kotlin/JVM regression, settings migration/concurrency tests এবং Android lint | test report ও diagnostics |
+| App UI preview | controlled state-এ নেটিভ app emulator-এ খুলে screenshot | light/dark, ছোট screen, বড় font-এর PNG |
+| Keyboard preview | emulator-এ IME enable/select করে test editor-এ বাংলা/ইংরেজি input | keyboard ও toolbar-এর PNG |
+| Android integration | app/IME navigation, settings readback, restart, selection ও input lifecycle পরীক্ষা | instrumentation report, logcat ও ব্যর্থতার screenshot |
+| Voice ও failover | test audio, mock responses এবং recorder/permission lifecycle পরীক্ষা | retry/cancel/discard-এর নির্ধারিত assertions |
+| Release build | APK/AAB তৈরি, package/version/signature যাচাই, Flutter runtime অপসারণ যাচাই | installable APK, AAB ও checksum |
+
+- `@Preview` declaration থাকাই preview নেওয়ার প্রমাণ হবে না; workflow থেকে
+  তৈরি screenshot সংগ্রহ করে দেখে প্রয়োজনে UI সংশোধন করতে হবে।
+- Emulator job-এ KVM/hardware acceleration সেটআপ ও যাচাই করতে হবে। API 24 এবং
+  একটি সাম্প্রতিক সমর্থিত API-তে পরীক্ষা, সঙ্গে নির্বাচিত screen/font variants।
+- গুরুত্বপূর্ণ input/navigation flow-এর সংক্ষিপ্ত screen recording সংগ্রহ করা
+  যাবে; screenshot ও recording দুটোই GitHub runner-এ তৈরি হবে।
+- Automated provider tests ব্যবহারকারীর আসল API key ছাড়া mock server দিয়ে
+  চলবে। টেক্সট ping-কে audio support-এর প্রমাণ হিসেবে দেখানো হবে না।
+- রিপোর্টে emulator, simulated audio এবং mock network-এ কী যাচাই হয়েছে তা
+  স্পষ্ট থাকবে। বাস্তব ফোনের microphone, haptics বা OEM আচরণ যাচাই হয়েছে বলে
+  এই ফল থেকে দাবি করা হবে না।
+
+## ফল সংগ্রহ ও পর্যালোচনা
+
+- সঠিক commit-এর build → test/preview → report ও image পর্যালোচনা → সংশোধন →
+  নতুন run; সব প্রযোজ্য checks সফল হলে সেই commit-এর APK/AAB প্রস্তুত।
+- ব্যর্থ run-এও logs, reports ও screenshots সংগ্রহ করতে হবে।
+- বর্তমান workflow-তে Actions artifact quota পূর্ণ হওয়ার ইতিহাস আছে। তাই
+  প্রয়োজনীয় diagnostics/preview/APK সংগ্রহে quota-নির্ভর একমাত্র পথ রাখা যাবে
+  না; repository-র বিদ্যমান GitHub Release assets ব্যবস্থাও উপযোগী করে ব্যবহার
+  করা যাবে।
+- migration-এর preview build পৃথক prerelease হিসেবে থাকবে; স্বাভাবিক latest
+  release অনিচ্ছাকৃতভাবে বদলাবে না।
+
+## প্রথম নেটিভ সংস্করণের গ্রহণযোগ্যতা
+
+- Flutter SDK ছাড়া GitHub Actions-এ build, test, preview ও release verification
+  সফল; APK-তে Flutter engine/assets নেই।
+- signing compatibility থাকলে আগের ইনস্টলেশনের ওপর update বসে এবং API keys,
+  chain order, retry count, theme, feedback ও ভাষা বজায় থাকে। fresh install এবং
+  upgrade দুটির পরীক্ষা থাকবে।
+- launcher ও keyboard gear থেকে দেখা settings একই; save/restart-এর পরেও মেলে।
+- প্রতিটি AI ডিফল্ট দুইবার চেষ্টা করে, প্রয়োজনে পরের AI-তে যায়; সব ব্যর্থ হলে
+  transcript insert হয় না; cancellation বা editor change-এ পুরোনো ফল বসে না।
+- বাংলা/ইংরেজি typing, composition, suggestions, backspace, selection এবং
+  sensitive field-এর নিয়ম বজায় থাকে।
+- UI screenshots দেখে text contrast, overflow, light/dark, keyboard geometry
+  এবং বড় font-এর ব্যবহারযোগ্যতা পর্যালোচিত।
+
+## অগ্রাধিকার পাওয়া বর্তমান ত্রুটি
+
+- নির্বাচিত theme সব settings screen-এ মানা হচ্ছে না।
+- সব AI cooldown-এ গেলে ready count শূন্য হওয়াকে toolbar-এ `No key` হিসেবে
+  দেখানোর পথ আছে; key না থাকা ও cooling আলাদা status হওয়া দরকার।
+- টেক্সট ping সফল হওয়া এবং voice/audio কাজ করা বর্তমানে আলাদা করে যাচাই হয় না।
+- voice worker পুরোনো settings snapshot দিয়ে health save করতে পারে;
+  ব্যবহারকারীর পরবর্তী edit যাতে চাপা না পড়ে তা ঠিক করতে হবে।
+- emoji বোতাম আছে, কিন্তু emoji page বাস্তবায়িত নয়।
+
+নামের প্রস্তাব: **লিপিস্বর — Lipiswar Keyboard**। নাম এখনও চূড়ান্ত নয়;
+বিদ্যমান ব্যবহার যাচাই করে বেছে নিতে হবে। প্রদর্শিত নাম বাছাই মূল migration-এর
+কাজ আটকে রাখবে না এবং এর জন্য application ID বদলানোর প্রয়োজন নেই।

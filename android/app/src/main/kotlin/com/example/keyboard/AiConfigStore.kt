@@ -8,18 +8,8 @@ import org.json.JSONObject
 import java.io.File
 
 /**
- * Reads and writes the AI list, the failover knobs and each backend's health.
- *
- * Two mirrors, same document, newest wins:
- *  - `ai_config.json` in the app's `filesDir` — written by the keyboard's own
- *    settings screen; synchronous and cache-free, so the mic sees it instantly;
- *  - the `ai_config` shared preference — what the Flutter app writes.
- *
- * Whichever source was saved last is the one the keyboard uses, so editing in
- * either place wins without either side having to know about the other. The
- * v1/v2 keys (`gemini_api_key`, `gemini_models`, `gemini_keys.txt`) are read
- * once for migration and mirrored on every save, so an older build or an
- * unread migration still leaves the mic working.
+ * Codec and one-time importer for the existing AI document. Live app and IME
+ * state lives only in [SettingsRepository]; legacy sources are never rewritten.
  */
 internal object AiConfigStore {
 
@@ -39,41 +29,25 @@ internal object AiConfigStore {
 
     // region public API
 
-    fun load(context: Context): AiSettings {
-        val sources = listOfNotNull(
-            decode(readConfigFile(context)),
-            decode(readPref(context, PREF_AI_CONFIG))
-        )
+    fun load(context: Context): AiSettings = SettingsRepository.get(context).current().ai
+
+    internal fun loadLegacy(context: Context): AiSettings {
+        val sources = listOfNotNull(decode(readConfigFile(context))) +
+            legacyPreferences(context).flatMap { pref ->
+                listOfNotNull(
+                    decode(pref.getString("flutter.$PREF_AI_CONFIG", null)),
+                    decode(pref.getString(PREF_AI_CONFIG, null))
+                )
+            }
         val newest = sources.maxByOrNull { it.savedAt }
         if (newest != null) return newest.normalized()
         return (migrate(context) ?: defaultConfig(context)).normalized()
     }
 
-    /** Persists to every mirror and returns what was written. */
-    fun save(context: Context, settings: AiSettings): AiSettings {
-        val stamped = settings.normalized().copy(savedAt = System.currentTimeMillis())
-        val json = encode(stamped)
-        try {
-            prefs(context).edit()
-                .putString("flutter.$PREF_AI_CONFIG", json)
-                .putString(PREF_AI_CONFIG, json)
-                .commit()
-        } catch (t: Throwable) {
-            Log.e(TAG, "ai_config pref write failed", t)
-        }
-        try {
-            File(context.filesDir, AI_CONFIG_FILE).writeText(json)
-        } catch (t: Throwable) {
-            Log.e(TAG, "ai_config file write failed", t)
-        }
-        writeLegacyMirrors(context, stamped)
-        return stamped
-    }
-
-    /** Health bookkeeping after a message: one write, no UI involved. */
-    fun saveHealth(context: Context, settings: AiSettings) {
-        save(context, settings)
-    }
+    fun saveHealth(context: Context, sent: AiSettings, result: AiFailover.RunResult): AiSettings =
+        SettingsRepository.get(context).updateBlocking { latest ->
+            latest.copy(ai = AiFailover.mergeOutcome(latest.ai, sent, result, System.currentTimeMillis()))
+        }.ai
 
     // endregion
 
@@ -249,38 +223,6 @@ internal object AiConfigStore {
         return AiSettings(backends = listOf(backend), preferredId = backend.id)
     }
 
-    /** Old readers only ever looked at one key/model — keep that true. */
-    private fun writeLegacyMirrors(context: Context, settings: AiSettings) {
-        val head = settings.backend(settings.preferredId)
-            ?: settings.backends.firstOrNull()
-            ?: return
-        val primaryModel = head.model.ifBlank { AiSettings.DEFAULT_GEMINI_MODEL }
-        try {
-            File(context.filesDir, LEGACY_KEYS_FILE).writeText("${head.apiKey}\n$primaryModel\n")
-        } catch (t: Throwable) {
-            Log.w(TAG, "legacy key file write failed", t)
-        }
-        try {
-            val arr = JSONArray()
-            settings.backends.forEach {
-                arr.put(
-                    JSONObject()
-                        .put("id", it.model)
-                        .put("name", it.displayName)
-                        .put("default", it.id == head.id)
-                )
-            }
-            prefs(context).edit()
-                .putString("flutter.$PREF_GEMINI_KEY", head.apiKey)
-                .putString(PREF_GEMINI_KEY, head.apiKey)
-                .putString("flutter.$PREF_GEMINI_MODELS", arr.toString())
-                .putString(PREF_GEMINI_MODELS, arr.toString())
-                .commit()
-        } catch (t: Throwable) {
-            Log.w(TAG, "legacy model mirror failed", t)
-        }
-    }
-
     // endregion
 
     // region low-level reads
@@ -318,10 +260,9 @@ internal object AiConfigStore {
      */
     private fun readPref(context: Context, key: String): String? {
         return try {
-            val prefs = prefs(context)
-            prefs.getString("flutter.$key", null)
-                ?: prefs.getString(key, null)
-                ?: prefsFromDisk(context, key)
+            legacyPreferences(context).firstNotNullOfOrNull {
+                it.getString("flutter.$key", null) ?: it.getString(key, null)
+            } ?: prefsFromDisk(context, key)
         } catch (t: Throwable) {
             Log.w(TAG, "pref read failed for $key", t)
             prefsFromDisk(context, key)
@@ -338,8 +279,10 @@ internal object AiConfigStore {
      * `<package>_preferences`. Reading the wrong file silently returns the
      * defaults forever, which looks exactly like a save that never happened.
      */
-    private fun prefs(context: Context): SharedPreferences =
-        context.getSharedPreferences(FLUTTER_PREFS_FILE, Context.MODE_PRIVATE)
+    internal fun legacyPreferences(context: Context): List<SharedPreferences> = listOf(
+        context.getSharedPreferences(FLUTTER_PREFS_FILE, Context.MODE_PRIVATE),
+        context.getSharedPreferences("${context.packageName}_preferences", Context.MODE_PRIVATE)
+    )
 
     /**
      * Last-resort read of the prefs XML when the in-memory copy is stale.
