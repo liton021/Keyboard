@@ -1592,7 +1592,7 @@ class KeyboardService : InputMethodService() {
         }
         if (!composition.active) {
             syncPredictionContext(ic)
-            wordEligible = committedTail.lastOrNull()?.let { !PredictionText.wordPart(it) } ?: true
+            wordEligible = committedTail.lastOrNull()?.let { !PredictionText.wordPart(it) && !it.isDigit() } ?: true
         }
         autoSpace = false
         acceptedBoundary = false
