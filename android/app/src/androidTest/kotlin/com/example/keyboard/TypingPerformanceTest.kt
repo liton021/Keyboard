@@ -64,10 +64,14 @@ class TypingPerformanceTest {
                 for (letter in letters) {
                     val point = positions.getValue(letter)
                     val down = SystemClock.uptimeMillis()
+                    // Queue DOWN and UP back-to-back instead of waiting for the
+                    // DOWN round trip. A slow emulator can otherwise hold a key
+                    // past the long-press timeout, turning i/o into digits and
+                    // cancelling the click.
                     for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
                         val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action,
                             point.x.toFloat(), point.y.toFloat(), 0).apply { source = InputDevice.SOURCE_TOUCHSCREEN }
-                        try { assertTrue(instrumentation.uiAutomation.injectInputEvent(event, true)) }
+                        try { assertTrue(instrumentation.uiAutomation.injectInputEvent(event, false)) }
                         finally { event.recycle() }
                     }
                     SystemClock.sleep(30)
@@ -77,7 +81,7 @@ class TypingPerformanceTest {
                 // With a slow editor the final callbacks can still be queued
                 // after waitForIdle returns, so wait for all handlers to finish.
                 var snapshot = TypingDiagnostics.snapshot()
-                val drainDeadline = SystemClock.uptimeMillis() + 5_000
+                val drainDeadline = SystemClock.uptimeMillis() + 10_000
                 while (snapshot.first.size < letters.length && SystemClock.uptimeMillis() < drainDeadline) {
                     SystemClock.sleep(20)
                     snapshot = TypingDiagnostics.snapshot()
@@ -85,7 +89,9 @@ class TypingPerformanceTest {
                 val elapsed = SystemClock.elapsedRealtime() - started
                 val (timings, reads) = snapshot
                 TypingDiagnostics.enabled = false
-                assertEquals("Every rapid tap must reach the editor", letters.length, timings.size)
+                val observedText = device.findObject(By.desc(editorDescription))?.text.orEmpty()
+                assertEquals("Every rapid tap must reach the editor; editor text was \"$observedText\"",
+                    letters.length, timings.size)
                 val expected = if (language == "en") letters else {
                     val rules = context.assets.open("avro/AvroPhonetic.tsv").bufferedReader().use { it.readText() }
                     PhoneticEngine(AvroGrammar.parse(rules)).convert(letters)
