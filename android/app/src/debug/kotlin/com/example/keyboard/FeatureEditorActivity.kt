@@ -13,7 +13,7 @@ import android.widget.TextView
 import androidx.core.view.inputmethod.EditorInfoCompat
 import androidx.core.view.inputmethod.InputConnectionCompat
 
-/** Debug-only, synthetic-content editor for actual IME integration checks. */
+/** Separate-process synthetic editor, matching a host app's real InputConnection. */
 class FeatureEditorActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

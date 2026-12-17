@@ -22,7 +22,7 @@ private fun surface(color: Int, radius: Float) = GradientDrawable().apply { setC
 internal class ClipboardPanel(
     context: Context, private val colors: Palette, private val scope: CoroutineScope,
     private val repository: ClipboardRepository, private val settings: () -> AppSettings,
-    private val toggle: () -> Unit, back: () -> Unit, private val paste: (ClipboardEntry) -> Unit,
+    private val onHistoryToggle: () -> Unit, back: () -> Unit, private val paste: (ClipboardEntry) -> Unit,
 ) : LinearLayout(context) {
     private val selected = linkedSetOf<Long>()
     private var entries = emptyList<ClipboardEntry>()
@@ -43,7 +43,7 @@ internal class ClipboardPanel(
         trackTintList = android.content.res.ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
             intArrayOf(colors.accent, colors.wideKey))
         layoutParams = LayoutParams(context.px(40), LayoutParams.MATCH_PARENT)
-        setOnClickListener { toggle(); post { refresh() } }
+        setOnClickListener { onHistoryToggle(); post { refresh() } }
     }
     private val mode = button("✎", "Edit clipboard") { editing = !editing; selected.clear(); render() }
     private val cards = Cards()

@@ -2,6 +2,7 @@
     <!-- Instrumentation uses a loopback mock provider, never real API keys. -->
     <application android:networkSecurityConfig="@xml/debug_network_security">
         <activity android:name=".FeatureEditorActivity" android:exported="false"
+            android:process=":feature_editor"
             android:windowSoftInputMode="stateAlwaysVisible|adjustResize" />
         <activity android:name=".TypingBenchmarkActivity" android:exported="false"
             android:process=":typing_benchmark" android:windowSoftInputMode="stateAlwaysVisible|adjustResize" />
