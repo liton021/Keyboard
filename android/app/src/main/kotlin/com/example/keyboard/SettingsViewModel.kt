@@ -31,6 +31,25 @@ internal class SettingsViewModel(application: Application) : AndroidViewModel(ap
 
     fun updateAi(transform: (AiSettings) -> AiSettings) = update { it.copy(ai = transform(it.ai)) }
 
+    fun clearTypingData(kind: String) {
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    when (kind) {
+                        "learning" -> PersonalRepository.get(getApplication()).clearLearning()
+                        "emoji" -> PersonalRepository.get(getApplication()).clearRecents()
+                        "clipboard" -> ClipboardRepository.get(getApplication()).clear()
+                    }
+                }
+                _message.value = when (kind) {
+                    "learning" -> "Learned words and emoji associations cleared."
+                    "emoji" -> "Recent emoji cleared."
+                    else -> "Clipboard history and pinned clips cleared."
+                }
+            } catch (_: Exception) { _message.value = "Could not clear data. Please try again." }
+        }
+    }
+
     fun useForVoice(id: String) = update { latest ->
         val backend = latest.ai.backend(id)
         if (backend == null || backend.model.isBlank() || backend.apiKey.isBlank()) latest else latest.copy(

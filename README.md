@@ -25,9 +25,18 @@ build. The package and IME component stay `com.example.keyboard` and
 
 - Compact English QWERTY, a visible number row, shift/one-shot/caps lock and
   number long presses. Even rectangular key boxes follow the user's Gboard reference.
-- Bengali phonetic composition with bundled Avro rules and offline Bengali
-  and English word completions. There is no autocorrect or personal learning.
+- Bengali phonetic composition with bundled Avro rules, offline English/Bengali
+  completions and context-based next-word/emoji predictions, including Roman
+  Bangla. Completed words and word/emoji combinations learn locally; settings
+  can pause learning, clear it or remove a suggestion by holding it. No automatic
+  word replacement is enabled.
 - One toolbar row: tools, up to three candidates, or recording controls.
+- A clipboard panel with Recent/Pinned text and image cards, tap to paste,
+  multi-selection, pin/unpin/delete and a text editor. Unpinned clips default to
+  one-hour retention; image paste needs a compatible receiving app.
+- Hold comma for the full Unicode Emoji 17.0 picker (3,944 sequences), categories,
+  search, skin-tone variants and persisted recent emoji. A bundled font keeps
+  the picker offline on old Android versions; other apps control their own rendering.
 - Symbol pages, Bengali digit long-presses, language-labelled spacebar and
   editor actions, a direct comma key and a wider rectangular spacebar.
 - Selection-aware composition/backspace, sensitive-field rules, numeric fields
@@ -44,8 +53,12 @@ build. The package and IME component stay `com.example.keyboard` and
 - Jade light/dark/system themes and bundled Hind Siliguri typography. The same
   preference applies to the app and keyboard.
 
-Hold comma for the existing emoji placeholder. Emoji input, direct Bengali layouts and
-next-word prediction are future features, separate from this migration.
+Hold comma for emoji. Direct Bengali layouts remain a future feature.
+
+Personal words/word–emoji combinations and clipboard history use separate
+app-private SQLite repositories. Clipboard content is not fed into the learning
+model. Password/private fields suppress personal data, and Android's
+`IME_FLAG_NO_PERSONALIZED_LEARNING` is respected. No typing data is uploaded.
 
 ## Storage and upgrades
 

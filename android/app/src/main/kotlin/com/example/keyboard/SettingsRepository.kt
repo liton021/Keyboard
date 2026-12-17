@@ -30,6 +30,10 @@ internal data class AppSettings(
     val defaultApiKey: String = "",
     val ai: AiSettings = AiSettings.EMPTY,
     val voiceMode: VoiceMode = VoiceMode.RECORD,
+    val learnTyping: Boolean = true,
+    val rememberEmoji: Boolean = true,
+    val clipboardHistory: Boolean = true,
+    val clipboardRetentionHours: Int = 1,
 )
 
 /** One process, one DataStore. Every update transforms the latest committed data. */
@@ -102,6 +106,10 @@ internal class SettingsRepository internal constructor(
         private val DEFAULT_KEY = stringPreferencesKey("default_api_key")
         private val AI = stringPreferencesKey("ai_config")
         private val VOICE_MODE = stringPreferencesKey("voice_mode")
+        private val LEARN_TYPING = booleanPreferencesKey("learn_typing")
+        private val REMEMBER_EMOJI = booleanPreferencesKey("remember_emoji")
+        private val CLIPBOARD_HISTORY = booleanPreferencesKey("clipboard_history")
+        private val CLIPBOARD_RETENTION = intPreferencesKey("clipboard_retention_hours")
 
         private fun decode(prefs: Preferences): AppSettings = AppSettings(
             haptics = prefs[HAPTICS] ?: true,
@@ -111,6 +119,10 @@ internal class SettingsRepository internal constructor(
             defaultApiKey = prefs[DEFAULT_KEY].orEmpty(),
             ai = AiConfigStore.decode(prefs[AI])?.normalized() ?: AiSettings.EMPTY,
             voiceMode = VoiceMode.fromId(prefs[VOICE_MODE]),
+            learnTyping = prefs[LEARN_TYPING] ?: true,
+            rememberEmoji = prefs[REMEMBER_EMOJI] ?: true,
+            clipboardHistory = prefs[CLIPBOARD_HISTORY] ?: true,
+            clipboardRetentionHours = (prefs[CLIPBOARD_RETENTION] ?: 1).takeIf { it in setOf(1, 24, 0) } ?: 1,
         )
 
         private fun write(prefs: androidx.datastore.preferences.core.MutablePreferences, value: AppSettings) {
@@ -121,6 +133,10 @@ internal class SettingsRepository internal constructor(
             prefs[DEFAULT_KEY] = value.defaultApiKey
             prefs[AI] = AiConfigStore.encode(value.ai)
             prefs[VOICE_MODE] = value.voiceMode.id
+            prefs[LEARN_TYPING] = value.learnTyping
+            prefs[REMEMBER_EMOJI] = value.rememberEmoji
+            prefs[CLIPBOARD_HISTORY] = value.clipboardHistory
+            prefs[CLIPBOARD_RETENTION] = value.clipboardRetentionHours
         }
     }
 }

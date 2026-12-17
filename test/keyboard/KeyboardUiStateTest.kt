@@ -23,7 +23,8 @@ fun main() {
         check(KeyboardUiState.suggestionSlots("hel", listOf("hello", "hel", "hello", "help", "held")) ==
             listOf("hello", "hel", "help"))
         check(KeyboardUiState.suggestionSlots("আমি", emptyList()) == listOf(null, "আমি", null))
-        check(KeyboardUiState.suggestionSlots(null, listOf("stale")) == listOf(null, null, null))
+        check(KeyboardUiState.suggestionSlots(null, listOf("you", "we", "you", "they")) == listOf("you", "we", "they"))
+        check(KeyboardUiState.suggestionSlots(null, emptyList()) == listOf(null, null, null))
     }
     test("candidate replacement requires the current collapsed composing range") {
         check(KeyboardUiState.hasVerifiedComposingRange("আমি", 8, 8, 5, 8))

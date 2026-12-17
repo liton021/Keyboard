@@ -63,7 +63,7 @@ data class Palette(
 
         val dark = Palette(
             background = Color.parseColor("#1D2025"),
-            key = Color.parseColor("#34373D"),
+            key = Color.parseColor("#37383E"),
             keyPressed = Color.parseColor("#4A4F58"),
             wideKey = Color.parseColor("#3D4857"),
             wideKeyPressed = Color.parseColor("#536276"),

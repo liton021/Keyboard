@@ -12,6 +12,15 @@
         android:supportsRtl="true"
         android:theme="@style/AppTheme">
 
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.clipboard"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/clipboard_paths" />
+        </provider>
+
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -32,6 +41,8 @@
             android:name=".AiSettingsActivity"
             android:exported="false"
             android:windowSoftInputMode="stateAlwaysHidden|adjustResize" />
+        <activity android:name=".ClipboardEditActivity" android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
 
         <!-- The system keyboard (IME) itself. The user enables it in
              Settings -> System -> Languages & input -> Virtual keyboard. -->

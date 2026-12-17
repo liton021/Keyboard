@@ -12,7 +12,7 @@ internal object KeyboardUiState {
 
     /** The verbatim current word always stays in the centre. */
     fun suggestionSlots(current: String?, completions: List<String>): List<String?> {
-        if (current.isNullOrEmpty()) return listOf(null, null, null)
+        if (current.isNullOrEmpty()) return (completions.filter { it.isNotEmpty() }.distinct().take(3) + listOf(null, null, null)).take(3)
         val alternatives = completions.filter { it.isNotEmpty() && it != current }.distinct().take(2)
         return listOf(alternatives.getOrNull(0), current, alternatives.getOrNull(1))
     }

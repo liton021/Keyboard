@@ -320,8 +320,34 @@ internal fun SettingsApp(model: SettingsViewModel, initialPage: String) {
                                 Hint("বাংলা uses phonetic input: ami → আমি, bangla → বাংলা. Case matters: t → ত, T → ট.")
                             }
                             Panel {
+                                Text("Suggestions & emoji", style = MaterialTheme.typography.titleMedium)
+                                ToggleRow("Learn my typing", "Learn completed words, word combinations and the emoji you use with them. Stored on this device.", settings.learnTyping) {
+                                    value -> model.update { it.copy(learnTyping = value) }
+                                }
+                                ToggleRow("Remember recent emoji", "Keep your recently used emoji in the picker.", settings.rememberEmoji) {
+                                    value -> model.update { it.copy(rememberEmoji = value) }
+                                }
+                                TextButton(onClick = { model.clearTypingData("learning") }, modifier = Modifier.testTag("clear_learning")) { Text("Clear learned words & emoji associations") }
+                                TextButton(onClick = { model.clearTypingData("emoji") }, modifier = Modifier.testTag("clear_emoji")) { Text("Clear recent emoji") }
+                                Hint("Hold a suggestion to remove it. Hold comma on the keyboard to open emoji.")
+                            }
+                            Panel {
+                                Text("Clipboard", style = MaterialTheme.typography.titleMedium)
+                                ToggleRow("Clipboard history", "Save copied text and images. Pinned clips stay until you remove them.", settings.clipboardHistory) {
+                                    value -> model.update { it.copy(clipboardHistory = value) }
+                                }
+                                Text("Keep recent clips", style = MaterialTheme.typography.titleSmall)
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    listOf(1 to "1 hour", 24 to "24 hours", 0 to "Until removed").forEach { (hours, label) ->
+                                        FilterChip(selected = settings.clipboardRetentionHours == hours,
+                                            onClick = { model.update { it.copy(clipboardRetentionHours = hours) } }, label = { Text(label) })
+                                    }
+                                }
+                                TextButton(onClick = { model.clearTypingData("clipboard") }, modifier = Modifier.testTag("clear_clipboard")) { Text("Clear clipboard including pinned clips") }
+                            }
+                            Panel {
                                 Text("On your device", style = MaterialTheme.typography.titleMedium)
-                                Hint("Typing and suggestions work offline. Password and PIN fields turn off suggestions and voice input. No personal typing history is learned.")
+                                Hint("Typing, predictions, clipboard and emoji work offline. Private fields turn off personal learning. Clearing app data or uninstalling removes saved words, emoji and clips.")
                                 Text("Lipiswar ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.labelLarge)
                                 Hint("Native Android · Kotlin & Java")
                             }

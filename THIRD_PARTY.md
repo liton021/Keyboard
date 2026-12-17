@@ -25,6 +25,18 @@ also bundled in the APK under `assets/`.
 
 No keyboard input or learned personal data is included in these word lists.
 
+* **Unicode Emoji 17.0 data**: `assets/emoji/catalog.tsv` contains the 3,944
+  fully-qualified sequences and names from Unicode's `emoji-test.txt`, in CLDR
+  order. `assets/emoji/SOURCE.txt` records the versioned source URL and SHA-256;
+  regenerate with `scripts/build_emoji_catalog.py`. Copyright © 2025 Unicode,
+  Inc.; the Unicode-3.0 license is bundled in `assets/licenses/Unicode-3.0.txt`.
+* **Emoji rendering**: AndroidX Emoji2 1.7.0 (Apache-2.0) and its bundled Noto
+  Color Emoji compatibility font (SIL Open Font License 1.1) provide offline
+  rendering. Dependency license notices are retained in the packaged artifacts.
+* **Starter conversations**: `assets/dictionaries/conversations.txt` is original
+  project-authored data. It is a small conversational
+  backoff model, not a measured population-frequency corpus or user history.
+
 * **Hind Siliguri**: the Regular/Medium/SemiBold/Bold fonts in
   `android/app/src/main/res/font/` are distributed under the SIL Open Font
   License 1.1. The bundled notice is `assets/licenses/HindSiliguri-OFL.txt`.

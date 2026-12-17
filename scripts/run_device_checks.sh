@@ -52,7 +52,7 @@ run_tests() {
   if grep -q 'FAILURES!!!\|INSTRUMENTATION_FAILED\|Process crashed' "$report"; then return 1; fi
 }
 run_tests com.example.keyboard.UpgradeSmokeTest "$EVIDENCE/upgrade-api-${API_LEVEL}.txt"
-run_tests com.example.keyboard.NativeMigrationTest,com.example.keyboard.NativeUiTest,com.example.keyboard.TypingPerformanceTest "$EVIDENCE/instrumentation-api-${API_LEVEL}.txt"
+run_tests com.example.keyboard.NativeMigrationTest,com.example.keyboard.NativeUiTest,com.example.keyboard.PersonalKeyboardTest,com.example.keyboard.TypingPerformanceTest "$EVIDENCE/instrumentation-api-${API_LEVEL}.txt"
 if [ "$API_LEVEL" -ge 30 ]; then
   adb shell cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.gestural
   sleep 3

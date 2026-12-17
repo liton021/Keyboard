@@ -1,5 +1,9 @@
 # Compact keyboard layout
 
+This describes the shipped `2026.12.17.3` layout. The next revision's measured
+targets and suggestion/personalization design are recorded in the
+[Bengali implementation plan](keyboard-personalization-plan.bn.md).
+
 The user's Gboard screenshot is the visual reference for this revision: a
 permanent number row, compact rectangular key boxes with soft corners, even
 gaps, a centered home row, wider shift/backspace keys, and a broad rectangular

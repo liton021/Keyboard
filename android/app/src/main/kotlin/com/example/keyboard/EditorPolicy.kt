@@ -9,12 +9,13 @@ internal data class EditorPolicy(
     val suggestions: Boolean,
     val phonetic: Boolean,
     val voice: Boolean,
+    val personalized: Boolean = true,
 ) {
     fun shouldCompose(language: KeyboardLanguage): Boolean = phonetic &&
         (language == KeyboardLanguage.BANGLA || suggestions)
 
     companion object {
-        fun fromInputType(inputType: Int): EditorPolicy {
+        fun fromInputType(inputType: Int, imeOptions: Int = 0): EditorPolicy {
             val inputClass = inputType and InputType.TYPE_MASK_CLASS
             val variation = inputType and InputType.TYPE_MASK_VARIATION
             val isText = inputClass == InputType.TYPE_CLASS_TEXT
@@ -38,6 +39,8 @@ internal data class EditorPolicy(
                 suggestions = isText && !sensitive && !address && !noSuggestions,
                 phonetic = isText && !sensitive && !address,
                 voice = !sensitive,
+                personalized = isText && !sensitive && !address && !noSuggestions &&
+                    imeOptions and 0x1000000 == 0, // EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
             )
         }
     }

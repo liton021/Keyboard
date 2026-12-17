@@ -13,8 +13,8 @@ android {
         applicationId = "com.example.keyboard"
         minSdk = 24
         targetSdk = 36
-        versionCode = 8
-        versionName = "2026.12.17.3"
+        versionCode = 9
+        versionName = "2026.12.17.4"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -66,6 +66,10 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.4")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.9.4")
     implementation("androidx.datastore:datastore-preferences:1.1.7")
+    implementation("androidx.recyclerview:recyclerview:1.4.0")
+    implementation("androidx.emoji2:emoji2:1.7.0")
+    implementation("androidx.emoji2:emoji2-views:1.7.0")
+    implementation("androidx.emoji2:emoji2-bundled:1.7.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-tooling-preview")

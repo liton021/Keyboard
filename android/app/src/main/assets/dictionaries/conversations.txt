@@ -1,0 +1,439 @@
+# Original Lipiswar starter conversations. No copied corpus or personal messages.
+# One independent phrase per line; English, Roman Bangla and Bengali.
+hello how are you
+hello there
+hello everyone
+hi how are you
+how are you doing
+how is your day
+how was your day
+how much is it
+how long will it take
+how can i help you
+how do i get there
+what are you doing
+what is your name
+what do you think
+what time is it
+what time will you come
+what happened to you
+where are you now
+where do you live
+where is the file
+when will you come
+when are you free
+why are you late
+who is coming today
+i am fine
+i am good
+i am doing well
+i am on my way
+i am coming home
+i am at home
+i am at work
+i am busy now
+i am sorry
+i am happy 😊
+i am tired
+i am waiting for you
+i will call you
+i will be there
+i will send it
+i will let you know
+i want to go
+i want to know
+i want to see
+i need your help
+i need some time
+i need to finish this
+i think it is good
+i think so
+i know what you mean
+i have a question
+i have sent it
+i have finished my work
+i don't know
+i don't think so
+i can't wait
+i can help you
+i love you ❤️
+i miss you 🥰
+i hope you are well
+i hope it works
+you are welcome
+you are right
+you can do it
+you should try again
+you look happy
+we are ready
+we can go tomorrow
+we will talk later
+we need to check
+it is working now
+it is very good
+it looks great
+it takes some time
+this is a good idea
+this is working fine
+that sounds good
+that is okay
+that is funny 😂
+thank you very much
+thank you so much 🙏
+thank you ❤️
+thanks for your help 🙏
+thanks a lot
+good morning ☀️
+good afternoon
+good evening
+good night 🌙
+have a nice day
+have a good time
+take care ❤️
+see you soon
+see you tomorrow
+see you later
+talk to you later
+call me when you are free
+send me the file
+send me a message
+let me know
+let me check
+let me see
+please send it again
+please try again
+please wait a moment
+please check your message
+please give me some time
+please call me
+can you help me
+can you send it
+can you check this
+can we talk now
+could you please explain
+do you have time
+do you want to come
+do you understand
+did you get it
+did you eat
+are you coming today
+are you okay
+are you at home
+are you ready
+yes i am
+yes that is right
+no problem
+no worries
+not right now
+not yet
+all right
+all the best 👍
+well done 👏
+great job 🎉
+happy birthday 🎂
+congratulations 🎉
+get well soon
+safe travels
+see the attached file
+the meeting starts at ten
+the weather is nice today
+the food is delicious 😋
+the internet is slow
+the download is complete
+the keyboard is working
+the next version is ready
+please fix this problem
+please update the app
+save the file
+copy and paste
+open the settings
+turn on the microphone
+record a voice message
+send the message
+ami bhalo achi
+ami valo achi
+ami ekhon bhalo achi
+ami bhalo nei
+ami valo nei
+ami basay achi
+ami bashay achi
+ami ekhon basay
+ami office e achi
+ami kaj korchi
+ami ekhon busy
+ami aschi
+ami kal asbo
+ami pore asbo
+ami ektu pore aschi
+ami tomake bolbo
+ami apnake janabo
+ami jani na
+ami bujhte parchi
+ami bujhte parchi na
+ami dekhchi
+ami dekhe bolchi
+ami khub khushi 😊
+ami tomake bhalobasi ❤️
+ami tomake miss kori 🥰
+amar bhalo lagche
+amar valo lagche
+amar bhalo lagche na
+amar ekta kotha ache
+amar ektu somoy lagbe
+amar mone hoy
+amar jonno rekho
+amar kaj sesh
+amar nam
+amader kaj korte hobe
+amader kal dekha hobe
+amra pore kotha bolbo
+amra ekhon jabo
+tumi kemon acho
+tumi kmn acho
+tumi ki korcho
+tumi ki koro
+tumi kothay acho
+tumi ekhon kothay
+tumi kokhon asbe
+tumi ki asbe
+tumi kheyecho
+tumi bhalo theko ❤️
+tumi valo theko
+tumi thik bolecho
+tomar ki khobor
+tomar kemon lagche
+tomar jonno ❤️
+tomar nam ki
+apni kemon achen
+apni ki korchen
+apni kothay achen
+apni kokhon asben
+apnar nam ki
+apnar ki khobor
+apnar kotha bujhte perechi
+ki obostha
+ki khobor
+ki korcho ekhon
+ki korte hobe
+kemon acho
+kemon achen
+kemon lagche
+kothay acho
+kothay jabo
+koto taka lagbe
+kokhon asbe
+keno emon hocche
+onek din por
+onek din pore dekha
+onek besi bhalo
+onek kichu korar ache
+onek moja 😂
+onek bhalo hoyeche
+onek valo hoyeche
+onek dhonnobad 🙏
+khub bhalo hoyeche
+khub valo lagche
+khub sundor 😍
+khub moja 😂
+ektu pore aschi
+ektu pore kotha bolbo
+ektu somoy dao
+ektu dekho
+ektu opekkha koro
+ekhon ki korbo
+ekhon kaj korchi
+ekhon thik ache
+ekhon bhalo ache
+ekhon bujhte parchi
+ajke ki korbe
+ajke onek gorom
+ajke brishti hocche 🌧️
+ajke dekha hobe
+kal dekha hobe
+kal sokale asbo
+kal abar kotha hobe
+pore kotha hobe
+pore dekha hobe
+bhalo achi
+valo achi
+bhalo theko ❤️
+valo theko ❤️
+bhalo laglo
+valo laglo
+bhalo hoyeche 👍
+valo hoyeche 👍
+thik ache
+thik ase
+thik hoye geche
+kono somossa nei
+kono oshubidha nei
+somossa ki hocche
+eta ki hocche
+eta bhalo hoyeche
+eta kivabe korbo
+eita thik koro
+eita onek bhalo
+eita amar lagbe
+bujhte parchi na
+bujhte perechi
+dekhe bolo
+dekhe janabo
+dekho to
+taratari asho
+taratari koro
+abar chesta koro
+abar pathao
+amake phone koro
+amake janao
+amake file ta dao
+message ta pathao
+chobi ta pathao
+file ta save koro
+notun version release koro
+keyboard ta bhalo hoyeche
+dhonnobad ❤️
+dhonnobad 🙏
+shuvo sokal ☀️
+shuvo ratri 🌙
+shuvo jonmodin 🎂
+eid mubarak 🌙
+assalamu alaikum
+walaikum assalam
+in sha allah
+alhamdulillah bhalo achi
+আমি ভালো আছি
+আমি ভাল আছি
+আমি এখন ভালো আছি
+আমি বাসায় আছি
+আমি বাসায় আছি
+আমি অফিসে আছি
+আমি কাজ করছি
+আমি এখন ব্যস্ত
+আমি আসছি
+আমি কাল আসব
+আমি পরে আসব
+আমি একটু পরে আসছি
+আমি তোমাকে বলব
+আমি আপনাকে জানাব
+আমি জানি না
+আমি বুঝতে পারছি
+আমি বুঝতে পারছি না
+আমি দেখে বলছি
+আমি খুব খুশি 😊
+আমি তোমাকে ভালোবাসি ❤️
+আমি তোমাকে মিস করি 🥰
+আমার ভালো লাগছে
+আমার ভালো লাগছে না
+আমার একটা কথা আছে
+আমার একটু সময় লাগবে
+আমার মনে হয়
+আমার জন্য রেখো
+আমার কাজ শেষ
+আমার নাম
+আমাদের কাজ করতে হবে
+আমাদের কাল দেখা হবে
+আমরা পরে কথা বলব
+তুমি কেমন আছো
+তুমি কি করছো
+তুমি কী করছ
+তুমি কোথায় আছো
+তুমি এখন কোথায়
+তুমি কখন আসবে
+তুমি খেয়েছো
+তুমি ভালো থেকো ❤️
+তুমি ঠিক বলেছো
+তোমার কী খবর
+তোমার কেমন লাগছে
+তোমার জন্য ❤️
+তোমার নাম কী
+আপনি কেমন আছেন
+আপনি কী করছেন
+আপনি কোথায় আছেন
+আপনি কখন আসবেন
+আপনার নাম কী
+আপনার কী খবর
+আপনার কথা বুঝতে পেরেছি
+কী অবস্থা
+কি খবর
+কী করছো এখন
+কী করতে হবে
+কেমন আছো
+কেমন আছেন
+কেমন লাগছে
+কোথায় আছো
+কোথায় যাব
+কত টাকা লাগবে
+কখন আসবে
+কেন এমন হচ্ছে
+অনেক দিন পর
+অনেক দিন পরে দেখা
+অনেক বেশি ভালো
+অনেক কিছু করার আছে
+অনেক মজা 😂
+অনেক ভালো হয়েছে
+অনেক ধন্যবাদ 🙏
+খুব ভালো হয়েছে
+খুব ভালো লাগছে
+খুব সুন্দর 😍
+খুব মজা 😂
+একটু পরে আসছি
+একটু পরে কথা বলব
+একটু সময় দাও
+একটু অপেক্ষা করো
+এখন কী করব
+এখন কাজ করছি
+এখন ঠিক আছে
+এখন ভালো আছে
+এখন বুঝতে পারছি
+আজকে কী করবে
+আজকে অনেক গরম
+আজকে বৃষ্টি হচ্ছে 🌧️
+আজকে দেখা হবে
+কাল দেখা হবে
+কাল সকালে আসব
+কাল আবার কথা হবে
+পরে কথা হবে
+পরে দেখা হবে
+ভালো আছি
+ভালো থেকো ❤️
+ভালো লাগল
+ভালো হয়েছে 👍
+ঠিক আছে
+ঠিক হয়ে গেছে
+কোনো সমস্যা নেই
+কোনো অসুবিধা নেই
+সমস্যা কী হচ্ছে
+এটা কী হচ্ছে
+এটা ভালো হয়েছে
+এটা কীভাবে করব
+এটা ঠিক করো
+এটা আমার লাগবে
+বুঝতে পারছি না
+বুঝতে পেরেছি
+দেখে বলো
+দেখে জানাব
+তাড়াতাড়ি আসো
+আবার চেষ্টা করো
+আবার পাঠাও
+আমাকে ফোন করো
+আমাকে জানাও
+মেসেজটা পাঠাও
+ছবিটা পাঠাও
+ফাইলটা পাঠাও
+ফাইলটা সেভ করো
+নতুন সংস্করণ প্রকাশ করো
+কিবোর্ড ভালো হয়েছে
+ধন্যবাদ ❤️
+ধন্যবাদ 🙏
+শুভ সকাল ☀️
+শুভ রাত্রি 🌙
+শুভ জন্মদিন 🎂
+ঈদ মোবারক 🌙
+আসসালামু আলাইকুম
+ওয়ালাইকুম আসসালাম
+ইনশাআল্লাহ দেখা হবে
+আলহামদুলিল্লাহ ভালো আছি
+😂 🤣
+❤️ 🥰
+🎂 🎉
+👍 🙏
