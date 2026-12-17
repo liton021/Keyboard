@@ -1,8 +1,8 @@
 # Gboard reference-এর মাপ, clipboard, emoji ও ব্যক্তিগত suggestions-এর পরিকল্পনা
 
-অবস্থা: ব্যবহারকারীর সর্বশেষ দুই screenshot এবং বর্তমান native Kotlin code
-পর্যালোচনা করে তৈরি implementation plan। এই নথি app-এ পরিবর্তন বাস্তবায়ন
-বা নতুন APK যাচাই হয়ে যাওয়ার দাবি করে না।
+ব্যবহারকারীর দুই screenshot থেকে নেওয়া মাপ ও গৃহীত implementation design।
+`2026.12.17.4`-এর code এই নকশা অনুযায়ী তৈরি হচ্ছে; release-এর exact commit
+ও পরীক্ষার ফল GitHub Actions-এর verification artifact-এ থাকবে।
 
 পরবর্তী user requirement-এ clipboard history, pinned text/image card, comma
 long-press-এ সম্পূর্ণ emoji picker, recent emoji এবং context অনুযায়ী emoji

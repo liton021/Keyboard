@@ -1,9 +1,9 @@
 # Clipboard ও emoji: reference, আচরণ এবং implementation plan
 
-অবস্থা: ব্যবহারকারীর নতুন তিনটি clipboard screenshot এবং emoji requirement
-আগের [layout ও personalization পরিকল্পনার](keyboard-personalization-plan.bn.md)
-অংশ হিসেবে যোগ করা হয়েছে। Production implementation বা verified APK এই
-নথি পরিবর্তনের মাধ্যমে তৈরি হয়নি।
+ব্যবহারকারীর তিনটি clipboard screenshot এবং emoji requirement অনুযায়ী
+`2026.12.17.4`-এর গৃহীত design। এটি আগের
+[layout ও personalization নকশার](keyboard-personalization-plan.bn.md) অংশ।
+Release-এর exact commit ও যাচাইয়ের ফল CI artifact-এ আলাদাভাবে নথিভুক্ত হবে।
 
 ## ১. ছবির মতো clipboard panel
 

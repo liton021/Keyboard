@@ -32,7 +32,8 @@ No keyboard input or learned personal data is included in these word lists.
   Inc.; the Unicode-3.0 license is bundled in `assets/licenses/Unicode-3.0.txt`.
 * **Emoji rendering**: AndroidX Emoji2 1.7.0 (Apache-2.0) and its bundled Noto
   Color Emoji compatibility font (SIL Open Font License 1.1) provide offline
-  rendering. Dependency license notices are retained in the packaged artifacts.
+  rendering. The font license is bundled at `assets/licenses/NotoEmoji-OFL.txt`;
+  dependency license notices are retained in the packaged artifacts.
 * **Starter conversations**: `assets/dictionaries/conversations.txt` is original
   project-authored data. It is a small conversational
   backoff model, not a measured population-frequency corpus or user history.

@@ -59,6 +59,7 @@ Personal words/word–emoji combinations and clipboard history use separate
 app-private SQLite repositories. Clipboard content is not fed into the learning
 model. Password/private fields suppress personal data, and Android's
 `IME_FLAG_NO_PERSONALIZED_LEARNING` is respected. No typing data is uploaded.
+Details and limits: [personal typing, clipboard and emoji](docs/personal-typing-and-clipboard.md).
 
 ## Storage and upgrades
 

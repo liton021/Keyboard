@@ -124,6 +124,31 @@ class PersonalKeyboardTest {
         tap("Return to letters")
     }
 
+    @Test fun actualTypingLearnsNovelWordsAndTheirEmojiContext() {
+        open()
+        PersonalRepository.get(context).clearLearning()
+        type("zuralen vopiki zuralen vopiki zuralen ")
+        assertTrue(device.wait(Until.hasObject(By.desc("Choose vopiki")), 10_000))
+        tap("Choose vopiki")
+        expect("zuralen vopiki zuralen vopiki zuralen vopiki ")
+        type("zuralen ")
+        device.findObject(By.desc("Comma; hold for emoji")).longClick()
+        // Use search so earlier tests' recents cannot change which grid is initially visible.
+        tap("Search emoji")
+        for (c in "grinning") tap("Emoji search key $c")
+        tap("Emoji: grinning face")
+        tap("Return to letters")
+        type(" zuralen ")
+        assertTrue(device.wait(Until.hasObject(By.desc("Choose 😀")), 10_000))
+        screenshot("ime-personal-emoji-prediction")
+        tap("Choose 😀")
+        assertTrue(text().endsWith("zuralen 😀"))
+        open()
+        type("zur")
+        assertTrue("Novel words must survive an editor restart", device.wait(Until.hasObject(By.desc("Choose zuralen")), 10_000))
+        screenshot("ime-personal-word-completion")
+    }
+
     @Test fun clipboardCardsPastePinAndDeliverActualImageBytes() {
         open()
         val clips = ClipboardRepository.get(context)
@@ -148,10 +173,19 @@ class PersonalKeyboardTest {
         image.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }; bitmap.recycle()
         copy(ClipData.newUri(context.contentResolver, "Synthetic test image", FileProvider.getUriForFile(context, "${context.packageName}.clipboard", image)))
         await("Copied image not captured") { clips.list(1).any { it.file != null } }
+        context.startActivity(Intent().setClassName("com.example.keyboard.receiver", "com.example.keyboard.receiver.ReceiveActivity")
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
+        assertTrue(device.wait(Until.hasObject(By.desc("External image editor")), 8_000))
+        assertTrue(device.wait(Until.hasObject(By.desc("Open clipboard")), 8_000))
         clipboardTools()
         screenshot("ime-clipboard-image")
         tap("Clipboard image")
         await("Editor did not receive readable PNG bytes") { device.findObject(By.desc("Received image"))?.text?.contains("Image received image/png") == true }
+        tap("Clipboard history: on")
+        await("History switch did not persist") { !settings.current().clipboardHistory }
+        copy(ClipData.newPlainText("fixture", "history-off-fixture"))
+        SystemClock.sleep(300)
+        assertTrue(clips.list(1).none { it.text == "history-off-fixture" })
         tap("Back to keyboard")
     }
 
@@ -180,6 +214,12 @@ class PersonalKeyboardTest {
             description.extras = PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
         }
         assertFalse(clips.capture(sensitive, 1)); assertEquals(1, clips.list(1).size)
+        val ordinary = ClipData.newPlainText("fixture", "single current clip")
+        assertTrue(clips.capture(ordinary, 1))
+        clips.clear()
+        assertFalse("Opening the keyboard must not resurrect a cleared current clip", clips.capture(ordinary, 1, newCopyEvent = false))
+        assertTrue("A new explicit copy of the same text should be retained", clips.capture(ordinary, 1))
+        assertFalse(clips.capture(ClipData.newPlainText("fixture", "disabled"), 1, allowed = { false }))
         clips.clear(); clips.close(); context.deleteDatabase(clipName)
 
         open(options = EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING)

@@ -22,7 +22,9 @@ internal data class ClipboardEntry(
 
 /** An IME-owned history, independent of the system's single current clip. Background only. */
 internal class ClipboardRepository private constructor(private val app: Context, name: String = "clipboard.db") :
-    SQLiteOpenHelper(app, name, null, 1) {
+    SQLiteOpenHelper(app, name, null, 2) {
+    @Volatile var generation = 0L
+        private set
     private val directory = File(app.filesDir, "clipboard/clips")
     private val sending = File(app.filesDir, "clipboard/sending")
     private val thumbnails = object : android.util.LruCache<String, Bitmap>(4 * 1024 * 1024) {
@@ -30,12 +32,22 @@ internal class ClipboardRepository private constructor(private val app: Context,
     }
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE clips (id INTEGER PRIMARY KEY, hash TEXT UNIQUE NOT NULL, text TEXT, file TEXT, mime TEXT NOT NULL, pinned INTEGER NOT NULL DEFAULT 0, copied_at INTEGER NOT NULL)")
+        createState(db)
     }
-    override fun onUpgrade(db: SQLiteDatabase, old: Int, next: Int) = Unit
+    override fun onUpgrade(db: SQLiteDatabase, old: Int, next: Int) { if (old < 2) createState(db) }
+    private fun createState(db: SQLiteDatabase) { db.execSQL("CREATE TABLE IF NOT EXISTS clipboard_state (id INTEGER PRIMARY KEY, fingerprint TEXT NOT NULL)") }
 
-    @Synchronized fun capture(clip: ClipData, retentionHours: Int, allowed: () -> Boolean = { true }): Boolean {
+    @Synchronized fun capture(clip: ClipData, retentionHours: Int, newCopyEvent: Boolean = true, allowed: () -> Boolean = { true }): Boolean {
         if (!allowed() || clip.description.extras?.getBoolean("android.content.extra.IS_SENSITIVE", false) == true) return false
         cleanup(retentionHours)
+        val fingerprint = hash(buildString {
+            for (index in 0 until minOf(clip.itemCount, 8)) {
+                val item = clip.getItemAt(index)
+                append(item.text?.take(MAX_TEXT)); append('\u0000'); append(item.uri); append('\u0001')
+            }
+        }.toByteArray())
+        val seen = readableDatabase.rawQuery("SELECT fingerprint FROM clipboard_state WHERE id=1", null).use { it.moveToFirst() && it.getString(0) == fingerprint }
+        if (!newCopyEvent && seen) return false
         var saved = false
         for (index in 0 until minOf(clip.itemCount, 8)) {
             if (!allowed()) break
@@ -49,6 +61,9 @@ internal class ClipboardRepository private constructor(private val app: Context,
                 if (text.isNotBlank() && allowed()) saved = save(text, null, "text/plain", hash(text.toByteArray())) || saved
             }
         }
+        if (allowed()) writableDatabase.insertWithOnConflict("clipboard_state", null, ContentValues().apply {
+            put("id", 1); put("fingerprint", fingerprint)
+        }, SQLiteDatabase.CONFLICT_REPLACE)
         cleanup(retentionHours)
         return saved
     }
@@ -127,6 +142,7 @@ internal class ClipboardRepository private constructor(private val app: Context,
         }
     }
     @Synchronized fun clear() {
+        generation++
         val ids = readableDatabase.rawQuery("SELECT id FROM clips", null).use { c -> buildSet { while (c.moveToNext()) add(c.getLong(0)) } }
         delete(ids)
     }

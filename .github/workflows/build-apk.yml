@@ -61,7 +61,7 @@ jobs:
           KEYBOARD_KEY_PASSWORD: ${{ secrets.KEYBOARD_KEY_PASSWORD }}
         run: |
           set -o pipefail
-          ./gradlew --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease :app:bundleRelease :legacy-fixture:assembleDebug 2>&1 | tee "$RUNNER_TEMP/native-build.log"
+          ./gradlew --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease :app:bundleRelease :legacy-fixture:assembleDebug :content-fixture:assembleDebug 2>&1 | tee "$RUNNER_TEMP/native-build.log"
       - name: Require keyboard regression suites
         if: steps.regressions.outcome != 'success'
         run: exit 1
@@ -74,6 +74,7 @@ jobs:
           cp android/app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/native-evidence/lipiswar-debug.apk"
           cp android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk "$RUNNER_TEMP/native-evidence/lipiswar-tests.apk"
           cp test/legacy-app/build/outputs/apk/debug/legacy-fixture-debug.apk "$RUNNER_TEMP/native-evidence/legacy-fixture.apk"
+          cp test/content-receiver/build/outputs/apk/debug/content-fixture-debug.apk "$RUNNER_TEMP/native-evidence/content-fixture.apk"
           cp android/app/build/outputs/bundle/release/app-release.aab "$RUNNER_TEMP/native-evidence/lipiswar-release.aab"
           python3 scripts/verify_native_apk.py "$RUNNER_TEMP/native-evidence/lipiswar-release.apk"
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$RUNNER_TEMP/native-evidence/lipiswar-release.apk" > "$RUNNER_TEMP/native-evidence/signing.txt"

@@ -42,6 +42,7 @@ adb shell ime enable com.example.keyboard/.KeyboardService
 adb shell ime set com.example.keyboard/.KeyboardService
 adb install -r "$RUNNER_TEMP/apks/lipiswar-debug.apk"
 adb install -r "$RUNNER_TEMP/apks/lipiswar-tests.apk"
+adb install -r "$RUNNER_TEMP/apks/content-fixture.apk"
 adb shell pm grant com.example.keyboard android.permission.RECORD_AUDIO
 adb logcat -c
 adb shell screenrecord --time-limit 90 /sdcard/native-preview.mp4 > "$EVIDENCE/screenrecord-api-${API_LEVEL}.log" 2>&1 &

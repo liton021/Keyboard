@@ -1,22 +1,23 @@
 # Compact keyboard layout
 
-This describes the shipped `2026.12.17.3` layout. The next revision's measured
-targets and suggestion/personalization design are recorded in the
+This describes the `2026.12.17.4` implementation. Measured screenshot targets
+and suggestion/personalization design are recorded in the
 [Bengali implementation plan](keyboard-personalization-plan.bn.md).
 
 The user's Gboard screenshot is the visual reference for this revision: a
 permanent number row, compact rectangular key boxes with soft corners, even
 gaps, a centered home row, wider shift/backspace keys, and a broad rectangular
-spacebar. The two terminal shortcut rows above Gboard belong to Termux.
+spacebar. The reference images are 706 × 1568 pixels; only the keyboard panel
+is used as layout input.
 
 ## Tokens
 
-Dark keyboard: panel `#1D2025`, letters `#34373D`, function keys `#3D4857`,
+Dark keyboard: panel `#1D2025`, letters `#37383E`, function keys `#3D4857`,
 text `#E3E5E9`, Jade action `#8ED8C7`, pressed letters `#4A4F58`.
 Light keyboard: panel `#E7E9EE`, letters `#FAFAFC`, function keys `#D4DCE7`,
 text `#22262D`, Jade action `#C3EADF`, pressed letters `#D7DEE8`.
 
-Android sans-serif sets key labels at 22 sp, numbers at 18 sp, and language
+Android sans-serif sets key labels at 22 sp, numbers at 20 sp, and language
 labels at 14 sp. Bengali uses Android script shaping. Existing bundled Hind
 Siliguri remains the settings app typeface. Shapes and tone group the keys;
 no outlined boxes or elevated shadows compete with the text.
@@ -25,11 +26,21 @@ no outlined boxes or elevated shadows compete with the text.
 
 All rows share the same outside edges. Ten equal columns set the number and
 top-letter rows; the nine-key home row is centered by half a column. Shift and
-backspace are each one and a half columns. Small 4 dp horizontal gutters and
-6 dp visible vertical gaps form a regular grid (4 dp key inset plus 2 dp between
-rows). Letter rows are 44 dp tall, the number row
-38 dp, and the bottom row 48 dp. Main key corners are 6 dp. Only the symbol
-switch and return retain capsule-shaped ends.
+backspace are each one and a half columns. `ReferenceKeyRow` divides column
+cells before applying gutters, so the home row and shift row preserve the
+same letter-key width as QWERTY. Bottom cell weights are
+`1.5 : 1 : 1 : 4 : 1 : 1.5`.
+
+Dimensions are scaled from reference pixels by the available portrait width
+divided by 706. The panel has 3 reference pixels of outside horizontal padding;
+each cell has 4 reference pixels of inset on each side. The toolbar is 76
+reference pixels tall; the number row is 79; letter and bottom rows are 84.
+Key surface insets are 5 pixels above and 7/9/4 below number/letter/bottom keys.
+This gives approximately 62 × 70 pixel letter surfaces and a 273 × 75 pixel
+spacebar at the reference width, subject to pixel rounding. Main key corners
+are 6 dp. Only the symbol switch and return retain capsule-shaped ends.
+Landscape height scaling is capped at the equivalent of a 360 dp portrait
+keyboard; columns still fill the available width.
 
 Both symbol pages occupy the same grid height as the number-and-letter page.
 Their three rows share that height evenly, keeping the spacebar, toolbar and
@@ -41,7 +52,7 @@ reported inset or the previous 24 dp minimum could leave keys under those
 buttons. Insets are refreshed when the keyboard opens and during dispatch.
 
 ```text
-  settings        suggestions / voice         microphone
+  settings  clipboard   suggestions / voice   microphone
   1   2   3   4   5   6   7   8   9   0
   q   w   e   r   t   y   u   i   o   p
     a   s   d   f   g   h   j   k   l
@@ -51,17 +62,18 @@ buttons. Insets are refreshed when the keyboard opens and during dispatch.
 
 Compared with the earlier tall pill keys, this gives a larger spacebar, clearer
 key boundaries, fewer tiny number hints, and more usable editor space. Comma
-is directly accessible; its long press retains the future emoji placeholder.
+is directly accessible; its long press opens the full offline emoji picker.
 The normal letter long presses still enter numbers, and Bengali digit long
 presses are retained on the visible number row.
 
 ## Brief review and verification
 
 The user's reference takes precedence over an unrelated new visual direction.
-The compact geometry follows it closely; the existing Jade action color keeps
-Lipiswar's identity. No inactive clipboard/translation buttons are added to
-imitate Gboard's toolbar. The visible keyboard consists only of implemented
-actions, plus the already documented future emoji placeholder on a long press.
+The compact geometry follows it closely; the existing Jade action color remains
+on active controls. Clipboard and emoji panels replace the grid at the same
+height. Clipboard cards use two staggered columns and Recent/Pinned sections.
+The toolbar contains implemented actions, and empty candidate slots have no
+instructional placeholder.
 
 Timing changes are described in [typing performance](typing-performance.md).
 Builds, functional tests and light/dark/voice screenshots are produced in

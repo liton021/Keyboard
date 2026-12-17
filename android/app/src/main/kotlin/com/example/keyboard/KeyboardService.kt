@@ -114,7 +114,8 @@ class KeyboardService : InputMethodService() {
     private var lastOwnEdit = 0L
     private var panel = Panel.KEYS
     private var panelView: View? = null
-    private val clipboardListener = ClipboardManager.OnPrimaryClipChangedListener { captureClipboard() }
+    private var skipCurrentClipboard = false
+    private val clipboardListener = ClipboardManager.OnPrimaryClipChangedListener { captureClipboard(newCopyEvent = true) }
     @Volatile private var suggestionRevision = 0L
     @Volatile private var editorSessionId = 0L
     @Volatile private var destroyed = false
@@ -199,7 +200,8 @@ class KeyboardService : InputMethodService() {
             SettingsRepository.get(this@KeyboardService).state.collectLatest { prefs ->
                 val visualChange = themeMode != prefs.theme || keyboardLanguage.code != prefs.language
                 val personalChange = typingSettings.learnTyping != prefs.learnTyping || typingSettings.rememberEmoji != prefs.rememberEmoji
-                if (typingSettings.clipboardHistory != prefs.clipboardHistory || personalChange) privacyGeneration++
+                val clipboardChange = typingSettings.clipboardHistory != prefs.clipboardHistory || typingSettings.clipboardRetentionHours != prefs.clipboardRetentionHours
+                if (clipboardChange || personalChange) privacyGeneration++
                 typingSettings = prefs
                 if (personalChange) { learningContext.clear(); learnedEdits.clear(); requestSuggestions() }
                 hapticsEnabled = prefs.haptics
@@ -214,6 +216,8 @@ class KeyboardService : InputMethodService() {
                 aiSettings = prefs.ai
                 aiReadyCount = AiFailover.ready(voiceMode.filter(prefs.ai), System.currentTimeMillis(), true).size
                 if (visualChange) rebuild() else refreshToolbar()
+                if (clipboardChange) (panelView as? ClipboardPanel)?.refresh()
+                if (personalChange) (panelView as? EmojiPanel)?.refreshRecents()
             }
         }
         loadPhoneticEngine()
@@ -1898,14 +1902,21 @@ class KeyboardService : InputMethodService() {
         return super.onKeyDown(keyCode, event)
     }
 
-    private fun captureClipboard() {
-        if (!typingSettings.clipboardHistory || !editorPolicy.personalized || destroyed) return
+    private fun captureClipboard(newCopyEvent: Boolean = false) {
+        if (!typingSettings.clipboardHistory || !editorPolicy.personalized || destroyed) {
+            if (newCopyEvent) skipCurrentClipboard = true
+            return
+        }
+        if (!newCopyEvent && skipCurrentClipboard) return
+        if (newCopyEvent) skipCurrentClipboard = false
         val clip = runCatching { (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).primaryClip }.getOrNull() ?: return
         val generation = privacyGeneration
+        val clipboardGeneration = clipboardRepository.generation
         serviceScope.launch {
             val saved = withContext(Dispatchers.IO) { runCatching {
-                clipboardRepository.capture(clip, typingSettings.clipboardRetentionHours) {
-                    !destroyed && generation == privacyGeneration && typingSettings.clipboardHistory && editorPolicy.personalized
+                clipboardRepository.capture(clip, typingSettings.clipboardRetentionHours, newCopyEvent) {
+                    !destroyed && generation == privacyGeneration && clipboardGeneration == clipboardRepository.generation &&
+                        typingSettings.clipboardHistory && editorPolicy.personalized
                 }
             }.getOrDefault(false) }
             if (saved) (panelView as? ClipboardPanel)?.refresh()
