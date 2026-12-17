@@ -33,6 +33,8 @@ build. The package and IME component stay `com.example.keyboard` and
 - Selection-aware composition/backspace, sensitive-field rules, numeric fields
   and stale-response guards. Password/PIN fields disable suggestions and voice.
 - Optional AI dictation: record, cancel or send, with a three-minute cap.
+  One mic has a visible **Record ↔ Live** mode selector. Record uploads only
+  after Send; Live streams immediately and finishes with **✓**.
   Each AI gets **two tries by default** before moving to the next one. If the
   final AI fails, no transcript is inserted. A retry counts as one health strike.
 - Full AI management: add/edit/remove, label, provider/model/key/base URL,
@@ -137,20 +139,24 @@ Use stable model IDs such as `gemini-3.1-flash-lite` or `gemini-3.5-flash-lite`;
 the 3.1 Flash-Lite preview has been shut down.
 
 For streaming dictation, choose Gemini and enter **`gemini-3.5-transcribe-live`**
-(the editor also provides a preset), your Gemini API key, and leave Base URL
-blank. **`gemini-transcribe-live-1`** uses the same supported protocol. Mark the
-model "Ask first" to stream new recordings live. These models use WebSockets,
+or the current stable **`gemini-transcribe-live-1`** (both have presets), your
+Gemini API key, and leave Base URL blank. Tap **Use Live**, or **Enable & use
+Live** if the model is disabled. The keyboard's single mic then starts Live;
+tap **Live ↔ Record** beside it to change modes. These models use WebSockets,
 mono 16 kHz PCM and verbatim text, with no thinking configuration. Interim text
-appears above the keys; **Send** inserts the final transcript, and **Cancel**
+appears above the keys; **✓** ends the stream and inserts the final transcript, and **Cancel**
 closes the stream and discards uninserted text. Audio already streamed cannot be
 retracted. Final transcript insertion remains guarded against cancellation and
 editor changes. No existing field text is uploaded. Automatic language detection
 supports Bengali and mixed speech, subject to the provider's availability/quota.
 
-A bounded local WAV recording is retained for the current request so two tries
-per AI and fallback can replay the same audio without making you speak again.
-It is deleted after send/cancel. Other models in a chain containing a Live model
-must accept WAV audio. File-based `gemini-3.5-transcribe`/`gemini-transcribe-1`
+A bounded local WAV recording is retained for Live retries so two tries per AI
+can replay the same audio through a new WebSocket without making you speak
+again. It is deleted after finish/cancel. Mode filtering happens before the
+chain limit: Live uses only Live models; Record uses only file models. A Live
+model listed fourth is still selected in Live mode even with a three-AI limit.
+There is no silent change of mode after a failure. File-based
+`gemini-3.5-transcribe`/`gemini-transcribe-1`
 are separate protocols and are not integrated. See Google's
 [Live transcription guide](https://aistudio.google.com/docs/live-api/live-transcribe).
 
@@ -200,6 +206,8 @@ Typing latency measurements and their limits are documented in
 attached to the corresponding CI preview release.
 The [keyboard layout reference](docs/keyboard-layout-reference.md) records the
 compact key shapes, spacing and palette used for this revision.
+The [voice mode design](docs/voice-modes-design.md) records the single-mic flow
+and the reserved area for Android's keyboard-hide and switcher buttons.
 
 Debug IME failures with `adb logcat -s OneLitonIME`; the historical log tag is
 kept stable. Do not change the package/service names for a display-name rebrand.

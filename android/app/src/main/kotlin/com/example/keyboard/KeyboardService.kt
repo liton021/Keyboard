@@ -98,6 +98,8 @@ class KeyboardService : InputMethodService() {
     private var toolbarView: LinearLayout? = null
     private var renderedToolbarMode: ToolbarMode? = null
     private var renderedVoiceState: VoiceState? = null
+    private var renderedVoiceMode: VoiceMode? = null
+    private var voiceMode = VoiceMode.RECORD
     private val suggestionViews = mutableListOf<TextView>()
     private var toolbarRefreshPosted = false
     private var selectionStart = -1
@@ -115,6 +117,8 @@ class KeyboardService : InputMethodService() {
     private var recordingFile: File? = null
     private var recordingMimeType = "audio/ogg"
     private var recordingStartedMs = 0L
+    private var recordingSettings = AiSettings.EMPTY
+    private var recordingChain = emptyList<AiBackend>()
     @Volatile private var voiceRequestId = 0L
     private var voiceStatusView: TextView? = null
     private var voiceError: String? = null
@@ -168,13 +172,14 @@ class KeyboardService : InputMethodService() {
                 hapticsEnabled = prefs.haptics
                 soundEnabled = prefs.sound
                 themeMode = prefs.theme
+                voiceMode = prefs.voiceMode
                 if (keyboardLanguage.code != prefs.language) {
                     finishComposition()
                     keyboardLanguage = KeyboardLanguage.fromCode(prefs.language)
                     typingMode = false
                 }
                 aiSettings = prefs.ai
-                aiReadyCount = AiFailover.ready(prefs.ai, System.currentTimeMillis(), true).size
+                aiReadyCount = AiFailover.ready(voiceMode.filter(prefs.ai), System.currentTimeMillis(), true).size
                 if (visualChange) rebuild() else refreshToolbar()
             }
         }
@@ -213,6 +218,7 @@ class KeyboardService : InputMethodService() {
                 }
             }
             rebuild()
+            container?.post { refreshNavigationInsets() }
             return container!!
         } catch (t: Throwable) {
             // Never let a layout bug take down the whole keyboard.
@@ -225,6 +231,19 @@ class KeyboardService : InputMethodService() {
                 setPadding(dp(16), dp(24), dp(16), dp(24))
             }
         }
+    }
+
+    override fun onWindowShown() {
+        super.onWindowShown()
+        container?.post { refreshNavigationInsets() }
+    }
+
+    private fun refreshNavigationInsets() {
+        val root = container ?: return
+        val insets = ViewCompat.getRootWindowInsets(root)
+        if (insets != null) navigationBottom = insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
+        updateNavigationStrip()
+        ViewCompat.requestApplyInsets(root)
     }
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
@@ -376,18 +395,22 @@ class KeyboardService : InputMethodService() {
         root.addView(View(this).apply {
             navigationStrip = this
             layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, maxOf(dp(BREATH_BAR_DP), navigationBottom)
+                ViewGroup.LayoutParams.MATCH_PARENT, navigationStripHeight()
             )
         })
     }
 
     private fun updateNavigationStrip() {
         val strip = navigationStrip ?: return
-        val height = maxOf(dp(BREATH_BAR_DP), navigationBottom)
+        val height = navigationStripHeight()
         if (strip.layoutParams.height != height) {
             strip.layoutParams = strip.layoutParams.apply { this.height = height }
         }
     }
+
+    // Gesture navigation can report a smaller inset than the system IME
+    // hide/switcher buttons. Reserve their full control row plus separation.
+    private fun navigationStripHeight(): Int = maxOf(dp(BREATH_BAR_DP), navigationBottom) + dp(NAVIGATION_GAP_DP)
 
     /** One fixed-height row: tools, word suggestions, or ongoing voice input. */
     private fun toolbarRow(): LinearLayout = LinearLayout(this).apply {
@@ -409,7 +432,8 @@ class KeyboardService : InputMethodService() {
             typing = typingMode,
             suggestionsAllowed = editorPolicy.suggestions
         )
-        if (mode != renderedToolbarMode || (mode == ToolbarMode.VOICE && voiceState != renderedVoiceState)) {
+        if (mode != renderedToolbarMode || (mode == ToolbarMode.VOICE && voiceState != renderedVoiceState) ||
+            (mode == ToolbarMode.TOOLS && voiceMode != renderedVoiceMode)) {
             row.removeAllViews()
             voiceStatusView = null
             suggestionViews.clear()
@@ -420,6 +444,7 @@ class KeyboardService : InputMethodService() {
             }
             renderedToolbarMode = mode
             renderedVoiceState = voiceState
+            renderedVoiceMode = voiceMode
         }
         if (mode == ToolbarMode.SUGGESTIONS) updateSuggestionViews() else updateVoiceStatus()
     }
@@ -441,10 +466,20 @@ class KeyboardService : InputMethodService() {
         ).apply { contentDescription = "AI settings" })
         addVoiceStatus(row)
         if (editorPolicy.voice) {
+            row.addView(makeKey(
+                weight = 3f, rowHeightDp = TOOLBAR_ROW_DP, flat = true,
+                label = "${voiceMode.label} ↔", sp = 13f,
+                onClick = {
+                    val next = if (voiceMode == VoiceMode.RECORD) VoiceMode.LIVE else VoiceMode.RECORD
+                    serviceScope.launch(Dispatchers.IO) {
+                        SettingsRepository.get(this@KeyboardService).update { it.copy(voiceMode = next) }
+                    }
+                },
+            ).apply { contentDescription = "Voice mode: ${voiceMode.label}; tap to switch" })
             val mic = makeKey(
                 weight = 1.8f, rowHeightDp = TOOLBAR_ROW_DP, flat = true,
                 iconRes = R.drawable.ic_mic, onClick = { onMicPressed() }
-            ).apply { contentDescription = "Start voice input" }
+            ).apply { contentDescription = if (voiceMode == VoiceMode.LIVE) "Start live transcription" else "Start recording" }
             mic.setOnLongClickListener { openAiSettings(); true }
             row.addView(mic)
         }
@@ -460,8 +495,9 @@ class KeyboardService : InputMethodService() {
         if (voiceState == VoiceState.RECORDING) {
             row.addView(makeKey(
                 weight = 1.8f, rowHeightDp = TOOLBAR_ROW_DP, flat = true,
-                active = true, iconRes = R.drawable.ic_send, onClick = { onSendPressed() }
-            ).apply { contentDescription = "Send recording for transcription" })
+                active = true, iconRes = if (liveRecording) R.drawable.ic_done else R.drawable.ic_send,
+                onClick = { onSendPressed() }
+            ).apply { contentDescription = if (liveRecording) "Finish live transcription" else "Send recording for transcription" })
         }
     }
 
@@ -889,13 +925,15 @@ class KeyboardService : InputMethodService() {
             return
         }
         val settings = loadAiConfig()
-        val chain = AiFailover.plan(settings, System.currentTimeMillis(), needAudio = true)
+        val chain = voiceMode.plan(settings, System.currentTimeMillis())
         if (chain.isEmpty()) {
             openAiSettings()
-            showVoiceStatus("No AI key — add one in the screen that just opened")
+            showVoiceStatus("Enable a ${voiceMode.label} model with a key in Voice settings")
             return
         }
-        if (chain.any { it.isLiveTranscription }) {
+        recordingSettings = settings
+        recordingChain = chain
+        if (voiceMode == VoiceMode.LIVE) {
             startPcmRecording(settings, chain)
             return
         }
@@ -982,8 +1020,8 @@ class KeyboardService : InputMethodService() {
         }
 
         val stamp = AsyncStamp(editorSessionId, ++voiceRequestId)
-        val settings = loadAiConfig()
-        val chain = AiFailover.plan(settings, System.currentTimeMillis(), needAudio = true)
+        val settings = recordingSettings
+        val chain = recordingChain
         if (chain.isEmpty()) {
             file.delete()
             voiceState = VoiceState.IDLE
@@ -998,20 +1036,20 @@ class KeyboardService : InputMethodService() {
         finishComposition()
         val stamp = AsyncStamp(editorSessionId, ++voiceRequestId)
         val file = File(cacheDir, "dictation_${System.currentTimeMillis()}.wav")
-        liveRecording = chain.first().isLiveTranscription
+        liveRecording = true
         livePreview = ""
         voiceError = null
         voiceAttemptNote = null
         voiceAttemptFallback = false
         try {
-            val session = if (liveRecording) GeminiLiveClient.connect(chain.first()) { text ->
+            val session = GeminiLiveClient.connect(chain.first()) { text ->
                 handler.post {
                     if (stamp.isCurrent(editorSessionId, voiceRequestId, !destroyed, editorPolicy.voice)) {
                         livePreview = text.takeLast(72)
                         updateVoiceStatus()
                     }
                 }
-            } else null
+            }
             liveSession = session
             recordingFile = file
             recordingStartedMs = System.currentTimeMillis()
@@ -1104,7 +1142,7 @@ class KeyboardService : InputMethodService() {
                     streamedAttempt = null
                     val text = if (firstStream != null) firstStream.use {
                         it.finishAudio()
-                        it.awaitTranscript()
+                        it.awaitTranscript { !stamp.isCurrent(editorSessionId, voiceRequestId, !destroyed, true) }
                     } else AiClient.complete(backend, TRANSCRIBE_PROMPT, audioB64, mimeType) {
                         !stamp.isCurrent(editorSessionId, voiceRequestId, !destroyed, true)
                     }
@@ -1171,7 +1209,7 @@ class KeyboardService : InputMethodService() {
             // A cancelled request or an old editor must never receive text.
             if (!stamp.isCurrent(editorSessionId, voiceRequestId, !destroyed, editorPolicy.voice)) return@post
             aiSettings = settings
-            aiReadyCount = AiFailover.ready(settings, System.currentTimeMillis(), true).size
+            aiReadyCount = AiFailover.ready(voiceMode.filter(settings), System.currentTimeMillis(), true).size
             voiceState = VoiceState.IDLE
             liveSession = null
             liveRecording = false
@@ -1236,6 +1274,8 @@ class KeyboardService : InputMethodService() {
         recorder = null
         recordingFile?.delete()
         recordingFile = null
+        recordingSettings = AiSettings.EMPTY
+        recordingChain = emptyList()
         voiceAttemptNote = null
         voiceAttemptFallback = false
         if (voiceState != VoiceState.IDLE) {
@@ -1270,12 +1310,12 @@ class KeyboardService : InputMethodService() {
                 val elapsed = (System.currentTimeMillis() - recordingStartedMs) / 1000
                 msg = if (liveRecording) {
                     when {
-                        liveSession?.hasFailed == true -> "Connection lost · Send to retry"
+                        liveSession?.hasFailed == true -> "Connection lost · ✓ to retry"
                         liveSession?.isReady != true -> "Connecting live · ${fmtTime(elapsed)}"
                         livePreview.isBlank() -> "● Live · ${fmtTime(elapsed)} / 3:00"
                         else -> livePreview
                     }
-                } else "●  ${fmtTime(elapsed)} / 3:00"
+                } else "● Record · ${fmtTime(elapsed)} / 3:00"
                 color = p.bad
             }
             voiceState == VoiceState.TRANSCRIBING -> {
@@ -1288,9 +1328,10 @@ class KeyboardService : InputMethodService() {
                 color = p.bad
             }
             aiReadyCount == 0 -> {
+                val modeSettings = voiceMode.filter(aiSettings)
                 msg = when {
-                    !aiSettings.hasUsableBackend -> "No key — tap the gear to add an AI"
-                    aiSettings.configuredBackends.none { it.acceptsAudio } -> "Choose an audio-capable AI in voice settings"
+                    !modeSettings.hasUsableBackend -> "Enable a ${voiceMode.label} model · gear"
+                    modeSettings.configuredBackends.none { it.acceptsAudio } -> "Enable audio · Voice settings"
                     else -> "AIs cooling down — tap the mic to retry"
                 }
                 color = if (aiSettings.hasUsableBackend) p.warn else p.bad
@@ -1301,8 +1342,8 @@ class KeyboardService : InputMethodService() {
         ) {
             val switching = aiSettings.failoverEnabled && aiReadyCount > 1
             msg = when {
-                switching -> "Ready — $aiReadyCount AIs ✓ (auto-switch)"
-                aiReadyCount > 1 -> "Ready — $aiReadyCount AIs ✓"
+                switching -> "Ready · $aiReadyCount AIs"
+                aiReadyCount > 1 -> "Ready · $aiReadyCount AIs"
                 else -> "Ready — key ✓"
             }
             color = p.good
@@ -1326,7 +1367,7 @@ class KeyboardService : InputMethodService() {
             AiSettings.EMPTY
         }.normalized()
         aiSettings = settings
-        aiReadyCount = AiFailover.ready(settings, System.currentTimeMillis(), true).size
+        aiReadyCount = AiFailover.ready(voiceMode.filter(settings), System.currentTimeMillis(), true).size
         Log.d(
             TAG,
             "ai config: ${settings.backends.size} backend(s) ready=$aiReadyCount " +
@@ -1692,6 +1733,7 @@ class KeyboardService : InputMethodService() {
             hapticsEnabled = prefs.haptics
             soundEnabled = prefs.sound
             themeMode = prefs.theme
+            voiceMode = prefs.voiceMode
             keyboardLanguage = KeyboardLanguage.fromCode(prefs.language)
             Log.d(TAG, "prefs: haptics=$hapticsEnabled sound=$soundEnabled theme=$themeMode lang=$keyboardLanguage")
         } catch (t: Throwable) {
@@ -1742,7 +1784,8 @@ class KeyboardService : InputMethodService() {
         const val KEY_CORNER_RADIUS_DP = 6f
         const val KEY_CORNER_RADIUS_FN_DP = 6f
         const val KEY_VERTICAL_INSET_DP = 4
-        const val BREATH_BAR_DP = 24
+        const val BREATH_BAR_DP = 48
+        const val NAVIGATION_GAP_DP = 8
         const val BACKSPACE_START_MS = 400L
         const val BACKSPACE_REPEAT_MS = 55L
 

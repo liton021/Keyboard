@@ -31,6 +31,16 @@ internal class SettingsViewModel(application: Application) : AndroidViewModel(ap
 
     fun updateAi(transform: (AiSettings) -> AiSettings) = update { it.copy(ai = transform(it.ai)) }
 
+    fun useForVoice(id: String) = update { latest ->
+        val backend = latest.ai.backend(id)
+        if (backend == null || backend.model.isBlank() || backend.apiKey.isBlank()) latest else latest.copy(
+            voiceMode = if (backend.isLiveTranscription) VoiceMode.LIVE else VoiceMode.RECORD,
+            ai = latest.ai.copy(preferredId = id, backends = latest.ai.backends.map {
+                if (it.id == id) it.copy(enabled = true, acceptsAudio = true) else it
+            }),
+        )
+    }
+
     fun setDefaultKey(value: String) = update { latest ->
         val key = value.trim()
         latest.copy(defaultApiKey = key, ai = latest.ai.withDefaultKey(latest.defaultApiKey, key))

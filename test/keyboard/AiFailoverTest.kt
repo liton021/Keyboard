@@ -5,6 +5,7 @@ import com.example.keyboard.AiKind
 import com.example.keyboard.AiOutcome
 import com.example.keyboard.AiSettings
 import com.example.keyboard.AiAttempt
+import com.example.keyboard.VoiceMode
 
 /**
  * Regression tests for the multi-AI failover brain: ordering, per-AI retries,
@@ -472,6 +473,27 @@ fun main() {
         check(AiFailover.plan(cfg, now, true).isEmpty())
         check(AiFailover.statusLine(cfg, now, true) == "Choose an audio-capable AI")
         check(AiFailover.statusLine(cfg, now, false) == "1 AI ✓ · 1 AI only")
+    }
+
+    test("Live selection reaches a fourth model before applying chain limits") {
+        val files = config("a", "b", "c").backends
+        val live = backend("gemini-3.5-transcribe-live")
+        val cfg = AiSettings(files + live, files.first().id, maxAttempts = 3)
+        check(VoiceMode.LIVE.plan(cfg, now) == listOf(live))
+        check(VoiceMode.RECORD.plan(cfg, now) == files)
+        val promoted = AiFailover.markSuccess(cfg, live.id, now, 1)
+        check(VoiceMode.RECORD.plan(promoted, now) == files)
+    }
+
+    test("Live mode respects disabled audio and cooling without switching to file models") {
+        val live = backend("gemini-transcribe-live-1", enabled = false)
+        val file = backend("gemini-3.5-flash-lite")
+        val cfg = AiSettings(listOf(file, live), file.id)
+        check(VoiceMode.LIVE.plan(cfg, now).isEmpty())
+        check(VoiceMode.LIVE.plan(cfg.copy(backends = listOf(file, live.copy(enabled = true, acceptsAudio = false))), now).isEmpty())
+        val parked = live.copy(enabled = true, parkedUntil = now + 10_000)
+        check(VoiceMode.LIVE.plan(cfg.copy(backends = listOf(file, parked)), now) == listOf(parked))
+        check(VoiceMode.fromId("unknown") == VoiceMode.RECORD)
     }
 
     println("\n$passed AI failover tests passed.")

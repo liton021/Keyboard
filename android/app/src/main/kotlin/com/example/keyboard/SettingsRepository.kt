@@ -28,7 +28,8 @@ internal data class AppSettings(
     val theme: String = "system",
     val language: String = "en",
     val defaultApiKey: String = "",
-    val ai: AiSettings = AiSettings.EMPTY
+    val ai: AiSettings = AiSettings.EMPTY,
+    val voiceMode: VoiceMode = VoiceMode.RECORD,
 )
 
 /** One process, one DataStore. Every update transforms the latest committed data. */
@@ -100,6 +101,7 @@ internal class SettingsRepository internal constructor(
         private val LANGUAGE = stringPreferencesKey("language")
         private val DEFAULT_KEY = stringPreferencesKey("default_api_key")
         private val AI = stringPreferencesKey("ai_config")
+        private val VOICE_MODE = stringPreferencesKey("voice_mode")
 
         private fun decode(prefs: Preferences): AppSettings = AppSettings(
             haptics = prefs[HAPTICS] ?: true,
@@ -108,6 +110,7 @@ internal class SettingsRepository internal constructor(
             language = prefs[LANGUAGE] ?: "en",
             defaultApiKey = prefs[DEFAULT_KEY].orEmpty(),
             ai = AiConfigStore.decode(prefs[AI])?.normalized() ?: AiSettings.EMPTY,
+            voiceMode = VoiceMode.fromId(prefs[VOICE_MODE]),
         )
 
         private fun write(prefs: androidx.datastore.preferences.core.MutablePreferences, value: AppSettings) {
@@ -117,6 +120,7 @@ internal class SettingsRepository internal constructor(
             prefs[LANGUAGE] = value.language
             prefs[DEFAULT_KEY] = value.defaultApiKey
             prefs[AI] = AiConfigStore.encode(value.ai)
+            prefs[VOICE_MODE] = value.voiceMode.id
         }
     }
 }

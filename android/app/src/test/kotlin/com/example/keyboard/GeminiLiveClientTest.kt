@@ -69,6 +69,26 @@ class GeminiLiveClientTest {
         }
     }
 
+    @Test fun stableLiveAcceptsGenerationCompleteWithoutWaitingForTurnComplete() {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
+                override fun onMessage(webSocket: WebSocket, text: String) {
+                    val message = JSONObject(text)
+                    if (message.has("setup")) webSocket.send("""{"setupComplete":{}}""")
+                    if (message.optJSONObject("realtimeInput")?.has("activityEnd") == true) {
+                        webSocket.send("""{"server_content":{"input_transcription":{"text":"বাংলা"},"generation_complete":true}}""")
+                    }
+                }
+            }))
+            GeminiLiveClient.connect(backend(server, "gemini-transcribe-live-1")).use { session ->
+                session.awaitReady()
+                session.sendPcm(byteArrayOf(0, 1))
+                session.finishAudio()
+                assertEquals("বাংলা", session.awaitTranscript())
+            }
+        }
+    }
+
     @Test fun closedSessionsAndProviderErrorsNeverInsertPartialText() {
         MockWebServer().use { server ->
             server.enqueue(MockResponse().withWebSocketUpgrade(object : WebSocketListener() {

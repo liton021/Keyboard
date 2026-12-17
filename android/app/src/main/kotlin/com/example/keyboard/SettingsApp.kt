@@ -216,6 +216,20 @@ internal fun SettingsApp(model: SettingsViewModel, initialPage: String) {
                                     Text(if (mic) "Microphone allowed" else "Allow microphone")
                                 }
                             }
+                            Panel(Modifier.testTag("voice_mode_panel")) {
+                                Text("Mic behavior", style = MaterialTheme.typography.titleMedium)
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    VoiceMode.entries.forEach { mode ->
+                                        FilterChip(selected = settings.voiceMode == mode,
+                                            onClick = { model.update { it.copy(voiceMode = mode) } },
+                                            label = { Text(mode.label) }, modifier = Modifier.testTag("voice_mode_${mode.id}"))
+                                    }
+                                }
+                                Hint(if (settings.voiceMode == VoiceMode.LIVE)
+                                    "Live sends audio as you speak and previews the words above the keys. Tap ✓ to finish and insert. Cancel discards the text."
+                                else "Record keeps audio on your phone until you tap Send, then asks a recording model to transcribe it.")
+                                Hint("One mic on the keyboard uses this choice. Tap Record / Live beside the mic to change it.")
+                            }
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
                                     Text("Your AI chain", style = MaterialTheme.typography.titleLarge)
@@ -230,7 +244,7 @@ internal fun SettingsApp(model: SettingsViewModel, initialPage: String) {
                                 BackendPanel(backend, index, settings.ai, busy.isNotEmpty(),
                                     edit = { editId = backend.id; editor = true },
                                     test = { model.test(setOf(backend.id)) },
-                                    first = { model.updateAi { it.copy(preferredId = backend.id) } },
+                                    first = { model.useForVoice(backend.id) },
                                     up = { model.move(backend.id, -1) }, down = { model.move(backend.id, 1) },
                                     toggle = { model.toggle(backend.id) }, remove = { model.remove(backend.id) })
                             }
@@ -241,14 +255,14 @@ internal fun SettingsApp(model: SettingsViewModel, initialPage: String) {
                                 }
                             }
                             Hint("Connection checks test text replies or a Live connection handshake. They do not test microphone transcription.")
-                            val plan = AiFailover.plan(settings.ai, System.currentTimeMillis(), true)
+                            val plan = settings.voiceMode.plan(settings.ai, System.currentTimeMillis())
                             Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(16.dp)) {
                                 Column(Modifier.padding(16.dp)) {
-                                    Text("Next recording", style = MaterialTheme.typography.titleSmall,
+                                    Text("Next ${settings.voiceMode.label.lowercase()} input", style = MaterialTheme.typography.titleSmall,
                                         color = MaterialTheme.colorScheme.onPrimaryContainer)
-                                    Text(if (plan.isEmpty()) "Add an AI with an API key first." else plan.joinToString(" → ") { it.displayName },
+                                    Text(if (plan.isEmpty()) "Enable a ${settings.voiceMode.label} model with an API key above." else plan.joinToString(" → ") { it.displayName },
                                         color = MaterialTheme.colorScheme.onPrimaryContainer)
-                                    Text("${settings.ai.attemptsPerBackend} tries per AI. If all fail, no text is inserted.",
+                                    Text("${settings.ai.attemptsPerBackend} tries per AI, within this mode. If all fail, no text is inserted.",
                                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
                                 }
                             }
@@ -275,7 +289,7 @@ internal fun SettingsApp(model: SettingsViewModel, initialPage: String) {
                                 Hint("Repeated failures increase the wait up to an hour. A working AI is remembered for the next message.")
                                 TextButton(onClick = { model.updateAi(AiFailover::clearHealth) }) { Text("Reset AI health") }
                             }
-                            Hint("Live models send audio while the mic is on and show a preview above the keys. Send inserts the final text; Cancel discards it. Other models upload after Send. The recording limit is three minutes.")
+                            Hint("Live and Record use separate model chains. Live streams while the mic is on; Record uploads after Send. Both stop after three minutes. Audio already sent cannot be recalled.")
                         }
                         else -> {
                             Panel {
@@ -375,7 +389,7 @@ private fun BackendPanel(
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     listOf(
                         "Edit" to edit,
-                        "Ask first" to first,
+                        (if (backend.isLiveTranscription) "Use Live" else "Use Record") to first,
                         (if (backend.enabled) "Skip this AI" else "Include this AI") to toggle,
                         "Remove" to remove,
                     ).forEach { (label, action) -> DropdownMenuItem(text = { Text(label) }, onClick = { menu = false; action() }) }
@@ -385,7 +399,7 @@ private fun BackendPanel(
             }
         }
         val status = when {
-            !backend.enabled -> "Skipped"
+            !backend.enabled -> "Disabled"
             !backend.isConfigured -> "Needs a model and API key"
             !backend.acceptsAudio -> "Text only · skipped for dictation"
             backend.isParked(System.currentTimeMillis()) -> "Cooling down · ${backend.lastErrorKind.lowercase().replace('_', ' ')}"
@@ -393,9 +407,15 @@ private fun BackendPanel(
         }
         Text(status, style = MaterialTheme.typography.bodySmall,
             color = if (backend.failures > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            if (settings.preferredId == backend.id) Text("Asked first", style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f)) else Spacer(Modifier.weight(1f))
+        if (settings.preferredId == backend.id && backend.isConfigured) Text(
+            "Asked first in ${if (backend.isLiveTranscription) "Live" else "Record"}",
+            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            TextButton(onClick = first, enabled = backend.model.isNotBlank() && backend.apiKey.isNotBlank(),
+                modifier = Modifier.testTag("use_voice_${backend.id}")) {
+                val mode = if (backend.isLiveTranscription) "Live" else "Record"
+                Text(if (!backend.enabled || !backend.acceptsAudio) "Enable & use $mode" else "Use $mode")
+            }
             TextButton(onClick = edit) { Text("Edit") }
             TextButton(onClick = test, enabled = !busy && backend.isConfigured) { Text("Test connection") }
         }
@@ -440,11 +460,14 @@ private fun BackendEditor(initial: AiBackend?, defaultKey: String, onDismiss: ()
                     placeholder = { Text(if (kind == "GEMINI") AiSettings.DEFAULT_GEMINI_MODEL else "Your audio-capable model") },
                     modifier = Modifier.fillMaxWidth().testTag("model_id")) }
                 if (kind == AiKind.GEMINI.name) item {
+                    FilterChip(selected = model == "gemini-transcribe-live-1",
+                        onClick = { model = "gemini-transcribe-live-1"; audio = true },
+                        label = { Text("Transcribe Live 1") }, modifier = Modifier.testTag("live_stable_preset"))
                     FilterChip(selected = model == "gemini-3.5-transcribe-live",
                         onClick = { model = "gemini-3.5-transcribe-live"; audio = true },
                         label = { Text("3.5 Transcribe Live") }, modifier = Modifier.testTag("live_model_preset"))
                     if (model in listOf("gemini-3.5-transcribe-live", "gemini-transcribe-live-1")) {
-                        Hint("Streams audio as you speak. Preview stays above the keys until you tap Send. Cancel discards the text.")
+                        Hint("For Live mode. Streams audio as you speak; ✓ finishes and inserts. After saving, tap Use Live on this model.")
                     }
                 }
                 item { OutlinedTextField(name, { name = it }, label = { Text("Label (optional)") }, singleLine = true,

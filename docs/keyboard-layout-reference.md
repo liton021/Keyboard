@@ -30,8 +30,11 @@ switch and return retain capsule-shaped ends.
 Both symbol pages occupy the same grid height as the number-and-letter page.
 Their three rows share that height evenly, keeping the spacebar, toolbar and
 editor in place while switching pages.
-The bottom strip follows Android's navigation-bar inset, with a 24 dp minimum,
-so the system keyboard switcher and navigation buttons cannot cover the keys.
+The bottom strip reserves at least a 48 dp system-control row plus 8 dp of
+separation, growing for larger Android navigation insets. Gesture navigation
+can report less space than the system IME buttons occupy, so relying on the
+reported inset or the previous 24 dp minimum could leave keys under those
+buttons. Insets are refreshed when the keyboard opens and during dispatch.
 
 ```text
   settings        suggestions / voice         microphone

@@ -114,7 +114,8 @@ internal object GeminiLiveClient {
                     }
                     val interim = content.optJSONObject("interimInputTranscription") ?: content.optJSONObject("interim_input_transcription")
                     if (interim != null) preview(transcript.toString() + interim.optString("text", ""))
-                    if (finishing && (content.optBoolean("turnComplete") || content.optBoolean("turn_complete"))) {
+                    if (finishing && (content.optBoolean("turnComplete") || content.optBoolean("turn_complete") ||
+                            content.optBoolean("generationComplete") || content.optBoolean("generation_complete"))) {
                         done.countDown()
                     }
                 }

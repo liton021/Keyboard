@@ -50,3 +50,11 @@ The later compact layout intentionally updates the migration's original key
 geometry to follow the user's Gboard reference. It adds a directly accessible
 number row and comma, keeps letter/digit long presses, and gives the spacebar
 more width. UI checks verify aligned number/letter columns and actual input.
+
+Voice now has an explicit persisted Record/Live choice beside one microphone.
+Each mode filters models before applying chain limits. A disabled Live model
+has an `Enable & use Live` action, and finishing Live uses a checkmark rather
+than the recording-upload Send control. CI verifies audio reaches the mock
+WebSocket before finishing and that Record makes no request before Send.
+The API 36 device suite also switches to gesture navigation and checks the
+reserved system IME control area in an actual screenshot.

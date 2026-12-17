@@ -9,6 +9,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
+import androidx.test.uiautomator.Direction
 import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
@@ -48,7 +49,7 @@ class NativeUiTest {
 
     private fun reset() {
         repo.updateBlocking { it.copy(haptics = true, sound = false, theme = "light", language = "en",
-            defaultApiKey = "", ai = AiSettings.EMPTY) }
+            defaultApiKey = "", ai = AiSettings.EMPTY, voiceMode = VoiceMode.RECORD) }
         compose.waitUntil(5_000) { repo.state.value.theme == "light" && repo.state.value.language == "en" }
         compose.waitForIdle()
     }
@@ -90,7 +91,7 @@ class NativeUiTest {
         compose.onNodeWithTag("nav_keyboard").performClick()
         compose.onNodeWithTag("theme_light").performClick()
         compose.onNodeWithTag("nav_voice").performClick()
-        compose.onNodeWithTag("add_ai").performClick()
+        compose.onNodeWithTag("add_ai").performScrollTo().performClick()
         compose.onNodeWithTag("model_id").performTextInput("gemini-ci-model")
         compose.onNodeWithTag("ai_editor").performScrollToNode(hasTestTag("api_key"))
         compose.onNodeWithTag("api_key").performTextInput("test-not-a-real-key")
@@ -102,6 +103,12 @@ class NativeUiTest {
         compose.waitUntil(5_000) { compose.onAllNodes(hasTestTag("nav_keyboard")).fetchSemanticsNodes().isNotEmpty() }
         screenshot("voice-configured-light")
         compose.runOnUiThread { compose.activity.startActivity(Intent(compose.activity, AiSettingsActivity::class.java)) }
+        assertTrue(device.wait(Until.hasObject(By.text("Voice input")), 5_000))
+        repeat(3) {
+            if (!device.hasObject(By.textContains("gemini-ci-model"))) {
+                device.findObject(By.scrollable(true))?.scroll(Direction.DOWN, 0.7f)
+            }
+        }
         assertTrue(device.wait(Until.hasObject(By.textContains("gemini-ci-model")), 5_000))
         screenshot("gear-voice-same-settings")
         device.pressBack()
@@ -126,8 +133,9 @@ class NativeUiTest {
         if (Build.VERSION.SDK_INT >= 30) {
             val navigation = compose.activity.window.decorView.rootWindowInsets
                 .getInsets(android.view.WindowInsets.Type.navigationBars())
-            assertTrue("Bottom keys must stay above the system navigation bar",
-                space.bottom <= device.displayHeight - navigation.bottom)
+            val minStrip = (56 * compose.activity.resources.displayMetrics.density).toInt()
+            assertTrue("Bottom keys must stay above the system IME hide/switcher controls",
+                space.bottom <= device.displayHeight - maxOf(minStrip, navigation.bottom))
         }
         fun tap(description: String) {
             val key = device.wait(Until.findObject(By.desc(description)), 5_000)
@@ -174,10 +182,12 @@ class NativeUiTest {
 
     @Test fun recordingRetriesThenFallsBackAndCanBeCancelled() {
         reset()
+        LocalLiveServer().use { liveServer ->
         LocalAiServer(listOf(503, 503, 200)).use { server ->
             val a = AiBackend("a", "Primary", AiKind.GEMINI, "model-a", "test-key", server.baseUrl)
             val b = a.copy(id = "b", label = "Backup", model = "model-b")
-            repo.updateBlocking { it.copy(ai = AiSettings(listOf(a, b), a.id)) }
+            val live = a.copy(id = "live", model = "gemini-3.5-transcribe-live", baseUrl = liveServer.baseUrl)
+            repo.updateBlocking { it.copy(ai = AiSettings(listOf(live, a, b), live.id)) }
             device.executeShellCommand("ime enable com.example.keyboard/.KeyboardService")
             device.executeShellCommand("ime set com.example.keyboard/.KeyboardService")
             val editor = device.wait(Until.findObject(By.desc("Typing preview")), 5_000)
@@ -189,10 +199,12 @@ class NativeUiTest {
                 assertNotNull("Missing voice control: $label", view)
                 view.click()
             }
-            tap("Start voice input")
+            tap("Start recording")
             assertTrue(device.wait(Until.hasObject(By.desc("Send recording for transcription")), 5_000))
             screenshot("ime-recording")
             SystemClock.sleep(1_500)
+            assertEquals("Record must not upload before Send", 0, server.count.get())
+            assertEquals("Record must not open a Live socket", 0, liveServer.connections.get())
             tap("Send recording for transcription")
             waitForPreviewText("আমি বাংলা বলি", 15_000)
             assertEquals(3, server.count.get())
@@ -204,11 +216,13 @@ class NativeUiTest {
             assertEquals("b", repo.current().ai.preferredId)
             screenshot("ime-voice-fallback")
             if (device.hasObject(By.desc("Show keyboard tools"))) tap("Show keyboard tools")
-            tap("Start voice input")
+            tap("Start recording")
             tap("Cancel voice input")
-            assertTrue(device.wait(Until.hasObject(By.desc("Start voice input")), 5_000))
+            assertTrue(device.wait(Until.hasObject(By.desc("Start recording")), 5_000))
             assertEquals(3, server.count.get())
             assertEquals("আমি বাংলা বলি", waitForPreviewText("আমি বাংলা বলি"))
+            assertEquals(0, liveServer.audioChunks.get())
+        }
         }
     }
 
@@ -216,8 +230,18 @@ class NativeUiTest {
         reset()
         LocalLiveServer().use { server ->
             val b = AiBackend("live", "3.5 Transcribe Live", AiKind.GEMINI,
-                "gemini-3.5-transcribe-live", "test-key", server.baseUrl)
-            repo.updateBlocking { it.copy(ai = AiSettings(listOf(b), b.id)) }
+                "gemini-3.5-transcribe-live", "test-key", server.baseUrl, enabled = false)
+            val files = (1..3).map { b.copy(id = "file$it", model = "file-model-$it", label = "Record $it", enabled = true) }
+            repo.updateBlocking { it.copy(ai = AiSettings(files + b, files.first().id, maxAttempts = 3)) }
+            compose.onNodeWithTag("nav_voice").performClick()
+            compose.onNodeWithTag("use_voice_live").performScrollTo().assertTextContains("Enable & use Live").performClick()
+            compose.waitUntil(5_000) { repo.current().voiceMode == VoiceMode.LIVE && repo.current().ai.backend("live")!!.enabled }
+            assertEquals("live", repo.current().ai.preferredId)
+            compose.onNodeWithTag("voice_mode_panel").performScrollTo()
+            screenshot("voice-live-selected")
+            // A file winner/priority must never shadow Live, even after its limit.
+            repo.updateBlocking { it.copy(ai = it.ai.copy(preferredId = files.first().id)) }
+            compose.onNodeWithTag("nav_home").performClick()
             device.executeShellCommand("ime enable com.example.keyboard/.KeyboardService")
             device.executeShellCommand("ime set com.example.keyboard/.KeyboardService")
             device.wait(Until.findObject(By.desc("Typing preview")), 5_000).click()
@@ -227,24 +251,30 @@ class NativeUiTest {
                 assertNotNull("Missing $label", node)
                 node.click()
             }
-            tap("Start voice input")
+            tap("Voice mode: Live; tap to switch")
+            assertTrue(device.wait(Until.hasObject(By.desc("Start recording")), 5_000))
+            tap("Voice mode: Record; tap to switch")
+            assertTrue(device.wait(Until.hasObject(By.desc("Start live transcription")), 5_000))
+            assertEquals(0, server.connections.get())
+            screenshot("ime-live-ready")
+            tap("Start live transcription")
             assertTrue(device.wait(Until.hasObject(By.descStartsWith("Live transcript:")), 15_000))
             assertTrue(server.audioChunks.get() > 0)
             assertEquals(0, server.ended.get())
             assertFalse(previewNode()?.text.orEmpty().contains("আমি"))
             screenshot("ime-live-preview")
-            tap("Send recording for transcription")
+            tap("Finish live transcription")
             waitForPreviewText("আমি বাংলা বলি", 15_000)
             assertEquals(1, server.ended.get())
             screenshot("ime-live-sent")
             if (device.hasObject(By.desc("Show keyboard tools"))) tap("Show keyboard tools")
-            tap("Start voice input")
+            tap("Start live transcription")
             assertTrue(device.wait(Until.hasObject(By.descStartsWith("Live transcript:")), 10_000))
             tap("Cancel voice input")
-            assertTrue(device.wait(Until.hasObject(By.desc("Start voice input")), 5_000))
+            assertTrue(device.wait(Until.hasObject(By.desc("Start live transcription")), 5_000))
             assertEquals("আমি বাংলা বলি", waitForPreviewText("আমি বাংলা বলি"))
             assertEquals(1, server.ended.get())
-            tap("Start voice input")
+            tap("Start live transcription")
             assertTrue(device.wait(Until.hasObject(By.descStartsWith("Live transcript:")), 10_000))
             device.pressBack() // Hiding/leaving the editor cancels the live stream.
             pumpCompose()

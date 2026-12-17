@@ -39,13 +39,15 @@ class NativeMigrationTest {
             assertFalse(imported.haptics)
             assertTrue(imported.sound)
             assertEquals("test-default", imported.defaultApiKey)
-            repository.update { it.copy(theme = "light", ai = it.ai.copy(backends = emptyList())) }
+            assertEquals(VoiceMode.RECORD, imported.voiceMode)
+            repository.update { it.copy(theme = "light", voiceMode = VoiceMode.LIVE, ai = it.ai.copy(backends = emptyList())) }
             // A newer legacy timestamp must not resurrect deliberately removed AIs.
             legacyFile.writeText(AiConfigStore.encode(newer.copy(savedAt = Long.MAX_VALUE)))
             repository.closeAndJoin()
             repository = SettingsRepository(context, storeFile)
             assertTrue(repository.current().ai.backends.isEmpty())
             assertEquals("light", repository.current().theme)
+            assertEquals(VoiceMode.LIVE, repository.current().voiceMode)
         } finally {
             repository?.close()
             prefs.edit().clear().apply {

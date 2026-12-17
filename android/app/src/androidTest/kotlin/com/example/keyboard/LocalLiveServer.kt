@@ -11,6 +11,7 @@ import java.util.concurrent.atomic.AtomicInteger
 internal class LocalLiveServer : AutoCloseable {
     private val server = MockWebServer()
     val audioChunks = AtomicInteger()
+    val connections = AtomicInteger()
     val ended = AtomicInteger()
     val baseUrl: String get() = server.url("/v1beta").toString()
     init {
@@ -18,7 +19,10 @@ internal class LocalLiveServer : AutoCloseable {
             server.enqueue(MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
                 override fun onMessage(webSocket: WebSocket, text: String) {
                     val message = JSONObject(text)
-                    if (message.has("setup")) webSocket.send("""{"setupComplete":{}}""")
+                    if (message.has("setup")) {
+                        connections.incrementAndGet()
+                        webSocket.send("""{"setupComplete":{}}""")
+                    }
                     val input = message.optJSONObject("realtimeInput")
                     if (input?.has("audio") == true && audioChunks.incrementAndGet() % 3 == 0) {
                         webSocket.send("""{"serverContent":{"interimInputTranscription":{"text":"আমি বাংলা"}}}""")
