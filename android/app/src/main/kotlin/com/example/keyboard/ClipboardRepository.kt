@@ -25,6 +25,9 @@ internal class ClipboardRepository private constructor(private val app: Context,
     SQLiteOpenHelper(app, name, null, 1) {
     private val directory = File(app.filesDir, "clipboard/clips")
     private val sending = File(app.filesDir, "clipboard/sending")
+    private val thumbnails = object : android.util.LruCache<String, Bitmap>(4 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
+    }
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE clips (id INTEGER PRIMARY KEY, hash TEXT UNIQUE NOT NULL, text TEXT, file TEXT, mime TEXT NOT NULL, pinned INTEGER NOT NULL DEFAULT 0, copied_at INTEGER NOT NULL)")
     }
@@ -76,7 +79,7 @@ internal class ClipboardRepository private constructor(private val app: Context,
                 writableDatabase.execSQL("UPDATE clips SET copied_at=? WHERE hash=?", arrayOf(System.currentTimeMillis(), digest))
                 return true
             }
-            if (imageBytes() + file.length() > MAX_TOTAL_IMAGES || !allowed()) return false
+            if (imageBytes() > MAX_TOTAL_IMAGES || !allowed()) return false
             if (save(null, file.name, mime, digest)) {
                 // Mark ownership by the database; finally removes only unreferenced work.
                 return true
@@ -115,7 +118,10 @@ internal class ClipboardRepository private constructor(private val app: Context,
     @Synchronized fun delete(ids: Set<Long>) {
         ids.forEach { id ->
             readableDatabase.rawQuery("SELECT file FROM clips WHERE id=?", arrayOf(id.toString())).use {
-                if (it.moveToFirst() && !it.isNull(0)) File(directory, it.getString(0)).delete()
+                if (it.moveToFirst() && !it.isNull(0)) {
+                    thumbnails.remove(it.getString(0))
+                    File(directory, it.getString(0)).delete()
+                }
             }
             writableDatabase.delete("clips", "id=?", arrayOf(id.toString()))
         }
@@ -130,20 +136,25 @@ internal class ClipboardRepository private constructor(private val app: Context,
             buildList {
                 while (cursor.moveToNext()) {
                     val file = if (cursor.isNull(2)) null else cursor.getString(2)
-                    val bitmap = file?.let { filename ->
-                        val path = File(directory, filename).path
-                        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                        BitmapFactory.decodeFile(path, bounds)
-                        val options = BitmapFactory.Options().apply {
-                            inSampleSize = maxOf(1, maxOf(bounds.outWidth, bounds.outHeight) / 320)
-                        }
-                        runCatching { BitmapFactory.decodeFile(path, options) }.getOrNull()
-                    }
                     add(ClipboardEntry(cursor.getLong(0), if (cursor.isNull(1)) null else cursor.getString(1), file,
-                        cursor.getString(3), cursor.getInt(4) != 0, cursor.getLong(5), bitmap))
+                        cursor.getString(3), cursor.getInt(4) != 0, cursor.getLong(5)))
                 }
             }
         }
+    }
+
+    /** Decode only visible cards, with a bounded cache independent of history length. */
+    @Synchronized fun thumbnail(entry: ClipboardEntry): Bitmap? {
+        val filename = entry.file ?: return null
+        thumbnails.get(filename)?.let { return it }
+        val path = File(directory, filename).path
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(path, bounds)
+        val options = BitmapFactory.Options().apply {
+            inSampleSize = 1
+            while (maxOf(bounds.outWidth, bounds.outHeight) / inSampleSize > 320) inSampleSize *= 2
+        }
+        return runCatching { BitmapFactory.decodeFile(path, options) }.getOrNull()?.also { thumbnails.put(filename, it) }
     }
 
     /** A send owns a separate file so deleting a history card cannot break an in-flight paste. */
@@ -164,6 +175,10 @@ internal class ClipboardRepository private constructor(private val app: Context,
             while (it.moveToNext()) expired += it.getLong(0)
         }
         delete(expired)
+        val referenced = readableDatabase.rawQuery("SELECT file FROM clips WHERE file IS NOT NULL", null).use { c ->
+            buildSet { while (c.moveToNext()) add(c.getString(0)) }
+        }
+        directory.listFiles()?.filter { it.name !in referenced && now - it.lastModified() > 3_600_000L }?.forEach { it.delete() }
         sending.listFiles()?.filter { now - it.lastModified() > 3_600_000L }?.forEach { file ->
             runCatching { app.revokeUriPermission(FileProvider.getUriForFile(app, "${app.packageName}.clipboard", file), Intent.FLAG_GRANT_READ_URI_PERMISSION) }
             file.delete()

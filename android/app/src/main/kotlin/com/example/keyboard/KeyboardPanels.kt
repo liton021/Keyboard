@@ -128,10 +128,14 @@ internal class ClipboardPanel(
             item as ClipboardEntry
             box.background = surface(if (item.id in selected) colors.wideKey else colors.key, context.px(7).toFloat())
             box.setPadding(context.px(9), context.px(8), context.px(9), context.px(8))
-            if (item.thumbnail != null) box.addView(ImageView(context).apply {
-                setImageBitmap(item.thumbnail); scaleType = ImageView.ScaleType.CENTER_CROP
-            }, LayoutParams(LayoutParams.MATCH_PARENT, context.px(126)))
-            else box.addView(label(item.text.orEmpty(), 14f).apply {
+            if (item.file != null) {
+                val image = ImageView(context).apply { scaleType = ImageView.ScaleType.CENTER_CROP; tag = item.id }
+                box.addView(image, LayoutParams(LayoutParams.MATCH_PARENT, context.px(126)))
+                scope.launch {
+                    val bitmap = withContext(Dispatchers.IO) { repository.thumbnail(item) }
+                    if (image.tag == item.id) image.setImageBitmap(bitmap)
+                }
+            } else box.addView(label(item.text.orEmpty(), 14f).apply {
                 maxLines = 5; ellipsize = android.text.TextUtils.TruncateAt.END
             })
             box.contentDescription = if (item.text == null) "Clipboard image${if (item.pinned) ", pinned" else ""}" else "Clipboard: ${item.text.take(80)}"

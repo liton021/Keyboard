@@ -645,7 +645,7 @@ class KeyboardService : InputMethodService() {
         if (suggestionViews.size != 3) return
         val current = composition.displayed.takeIf { composition.active }
         val slots = suggestionSlots()
-        val canChoose = if (current != null) hasVerifiedComposingRange() else candidateSnapshot != null && selectionStart == selectionEnd
+        val canChoose = candidateSnapshot != null && if (current != null) hasVerifiedComposingRange() else selectionStart == selectionEnd
         for (i in suggestionViews.indices) {
             val word = slots[i]?.text
             val view = suggestionViews[i]

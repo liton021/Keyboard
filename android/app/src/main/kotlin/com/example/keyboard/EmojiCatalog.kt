@@ -5,7 +5,7 @@ import java.util.Locale
 /** Unicode sequences are opaque tokens: never strip skin tone, ZWJ or selectors. */
 internal class EmojiCatalog(lines: List<String>) {
     data class Entry(val text: String, val category: String, val name: String)
-    val entries = lines.filter { it.isNotBlank() && !it.startsWith("#") }.mapNotNull {
+    val entries = lines.filter { it.isNotBlank() && !it.startsWith("# ") }.mapNotNull {
         val fields = it.split('\t', limit = 3)
         if (fields.size == 3) Entry(fields[0], fields[1], fields[2]) else null
     }
@@ -23,9 +23,10 @@ internal class EmojiCatalog(lines: List<String>) {
     fun palette(category: String, query: String = ""): List<Entry> {
         val key = query.trim().lowercase(Locale.ROOT)
         val expanded = aliases[key] ?: key
+        val terms = if (expanded == "smil") listOf("smil", "grin") else listOf(expanded)
         return entries.filter { entry ->
             (category.isEmpty() || entry.category == category) &&
-                (key.isEmpty() || key == entry.text || entry.name.contains(expanded, true)) &&
+                (key.isEmpty() || key == entry.text || terms.any { entry.name.contains(it, true) }) &&
                 (key.isNotEmpty() || entry == families[variantKey(entry.text)]?.firstOrNull())
         }
     }
