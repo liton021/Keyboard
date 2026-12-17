@@ -138,6 +138,15 @@ class NativeUiTest {
         tap("Space, English")
         waitForPreviewText("hi 123, ")
         screenshot("ime-english-light")
+        val bottom = device.findObject(By.desc("Space, English")).visibleBounds
+        tap("?123")
+        val symbolSpace = device.findObject(By.desc("Space, English")).visibleBounds
+        assertEquals("Symbol page keeps the spacebar in place", bottom, symbolSpace)
+        screenshot("ime-symbols-light")
+        tap("1234")
+        assertEquals("Second symbol page keeps the spacebar in place", bottom,
+            device.findObject(By.desc("Space, English")).visibleBounds)
+        tap("ABC")
         tap("Switch English and Bangla; hold for keyboard picker")
         tap("a")
         tap("m")

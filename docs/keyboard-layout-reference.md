@@ -27,6 +27,10 @@ rows). Letter rows are 44 dp tall, the number row
 38 dp, and the bottom row 48 dp. Main key corners are 6 dp. Only the symbol
 switch and return retain capsule-shaped ends.
 
+Both symbol pages occupy the same grid height as the number-and-letter page.
+Their three rows share that height evenly, keeping the spacebar, toolbar and
+editor in place while switching pages.
+
 ```text
   settings        suggestions / voice         microphone
   1   2   3   4   5   6   7   8   9   0

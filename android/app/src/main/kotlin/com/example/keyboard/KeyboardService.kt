@@ -351,15 +351,12 @@ class KeyboardService : InputMethodService() {
                 root.addView(bottomRowLetters())
             }
             Page.SYMBOLS_1 -> {
-                root.addView(symbolRow1())
-                root.addView(if (symbolAlt) altSymbolRow2() else symbolRow2())
-                root.addView(symbolRow3())
+                root.addView(symbolGrid(symbolRow1(),
+                    if (symbolAlt) altSymbolRow2() else symbolRow2(), symbolRow3()))
                 root.addView(bottomRowSymbols("1234"))
             }
             Page.SYMBOLS_2 -> {
-                root.addView(symbols2Row1())
-                root.addView(symbols2Row2())
-                root.addView(symbols2Row3())
+                root.addView(symbolGrid(symbols2Row1(), symbols2Row2(), symbols2Row3()))
                 root.addView(bottomRowSymbols("123"))
             }
         }
@@ -513,6 +510,24 @@ class KeyboardService : InputMethodService() {
     private fun numberRow(): LinearLayout = rowOf(
         *NUMBERS.map { symbolKey(it.toString(), NUMBER_ROW_DP, 18f) }.toTypedArray(), heightDp = NUMBER_ROW_DP,
     )
+
+    /** Keep the editor and bottom controls still when switching symbol pages. */
+    private fun symbolGrid(vararg rows: LinearLayout): LinearLayout = object : LinearLayout(this) {
+        override fun shouldDelayChildPressedState() = false
+    }.apply {
+        orientation = LinearLayout.VERTICAL
+        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+            dp(NUMBER_ROW_DP + KEY_ROW_DP * 3 + ROW_GAP_DP * 4))
+        for (row in rows) {
+            row.layoutParams = (row.layoutParams as LinearLayout.LayoutParams).apply { height = 0; weight = 1f }
+            for (i in 0 until row.childCount) {
+                row.getChildAt(i).layoutParams = (row.getChildAt(i).layoutParams as LinearLayout.LayoutParams).apply {
+                    height = ViewGroup.LayoutParams.MATCH_PARENT
+                }
+            }
+            addView(row)
+        }
+    }
 
     private fun letterRow2(): LinearLayout =
         rowOf(
@@ -733,6 +748,7 @@ class KeyboardService : InputMethodService() {
             else -> KEY_CORNER_RADIUS_DP
         }
         val key = KeyView(this).apply {
+            contentDescription = label.takeIf { it.isNotEmpty() }
             keyColors = when {
                 highlighted -> p.accent to p.accentPressed
                 flat -> 0x00000000 to p.wideKeyPressed
