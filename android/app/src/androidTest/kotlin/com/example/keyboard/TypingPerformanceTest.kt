@@ -73,8 +73,17 @@ class TypingPerformanceTest {
                     SystemClock.sleep(30)
                 }
                 device.waitForIdle()
+                // View clicks are posted to the main looper after ACTION_UP.
+                // With a slow editor the final callbacks can still be queued
+                // after waitForIdle returns, so wait for all handlers to finish.
+                var snapshot = TypingDiagnostics.snapshot()
+                val drainDeadline = SystemClock.uptimeMillis() + 5_000
+                while (snapshot.first.size < letters.length && SystemClock.uptimeMillis() < drainDeadline) {
+                    SystemClock.sleep(20)
+                    snapshot = TypingDiagnostics.snapshot()
+                }
                 val elapsed = SystemClock.elapsedRealtime() - started
-                val (timings, reads) = TypingDiagnostics.snapshot()
+                val (timings, reads) = snapshot
                 TypingDiagnostics.enabled = false
                 assertEquals("Every rapid tap must reach the editor", letters.length, timings.size)
                 val expected = if (language == "en") letters else {
