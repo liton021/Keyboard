@@ -1162,13 +1162,24 @@ class KeyboardService : InputMethodService() {
     }
 
     // Some custom editors cannot provide surrounding or selected text.
-    private fun readSelectedText(ic: InputConnection): CharSequence? =
-        try { ic.getSelectedText(0) } catch (_: Exception) { null }
+    private fun readSelectedText(ic: InputConnection): CharSequence? {
+        if (BuildConfig.DEBUG) TypingDiagnostics.editorRead()
+        return try { ic.getSelectedText(0) } catch (_: Exception) { null }
+    }
 
-    private fun readBeforeCursor(ic: InputConnection, length: Int): String? =
-        try { ic.getTextBeforeCursor(length, 0)?.toString() } catch (_: Exception) { null }
+    private fun readBeforeCursor(ic: InputConnection, length: Int): String? {
+        if (BuildConfig.DEBUG) TypingDiagnostics.editorRead()
+        return try { ic.getTextBeforeCursor(length, 0)?.toString() } catch (_: Exception) { null }
+    }
 
     private fun commitChar(c: String) {
+        val started = if (BuildConfig.DEBUG && TypingDiagnostics.enabled) System.nanoTime() else 0L
+        try { commitCharInternal(c) } finally {
+            if (started != 0L) TypingDiagnostics.keyCompleted(System.nanoTime() - started)
+        }
+    }
+
+    private fun commitCharInternal(c: String) {
         val ic = currentInputConnection ?: return
         if (composition.active) finishCompositionIfCursorMoved(ic, readSelectedText(ic))
         val out = if (isShifted) c.uppercase(Locale.ROOT) else c

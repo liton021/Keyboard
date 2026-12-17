@@ -19,6 +19,9 @@ collect() {
     for image in "$RUNNER_TEMP/device-previews/"*.png; do
       if [ -f "$image" ]; then cp "$image" "$EVIDENCE/api-${API_LEVEL}-$(basename "$image")"; fi
     done
+    for report in "$RUNNER_TEMP/device-previews/"*.json; do
+      if [ -f "$report" ]; then cp "$report" "$EVIDENCE/api-${API_LEVEL}-$(basename "$report")"; fi
+    done
   fi
   if [ ! -f "$EVIDENCE/api-${API_LEVEL}-last-screen.png" ]; then
     adb exec-out screencap -p > "$EVIDENCE/api-${API_LEVEL}-last-screen.png" || true
@@ -46,6 +49,7 @@ run_tests() {
 }
 run_tests com.example.keyboard.UpgradeSmokeTest "$EVIDENCE/upgrade-api-${API_LEVEL}.txt"
 run_tests com.example.keyboard.NativeMigrationTest,com.example.keyboard.NativeUiTest "$EVIDENCE/instrumentation-api-${API_LEVEL}.txt"
+run_tests com.example.keyboard.TypingPerformanceTest "$EVIDENCE/typing-api-${API_LEVEL}.txt"
 collect
 adb shell am force-stop com.example.keyboard
 adb shell pm clear com.example.keyboard
