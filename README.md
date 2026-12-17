@@ -121,6 +121,24 @@ already transmitted cannot be retracted; cancellation/editor changes prevent its
 result from being inserted. In the same editor a transcript uses the current
 cursor/selection. Avoid moving the cursor while waiting for a transcript.
 
+Gemini requests explicitly use the lowest documented thinking level for known
+models: `MINIMAL` for 3.1 Flash-Lite (including its old preview ID), 3.5 Flash-Lite,
+3 Flash Preview and 3.6 Flash; `LOW` for 3 Pro Preview, 3.1 Pro Preview and 3.8
+Flash. Unknown model IDs receive no thinking override. Thought summaries are
+disabled on these requests and any Gemini response parts marked `thought` are
+excluded from inserted text. `MINIMAL` permits some internal reasoning; hiding
+thought summaries alone does not turn reasoning off. Flash-Lite 3.1/3.5 already
+default to minimal thinking, so explicitly setting it does not guarantee a
+latency improvement over those defaults. See Google's [thinking levels](https://aistudio.google.com/docs/thinking#thinking-levels).
+
+Use stable model IDs such as `gemini-3.1-flash-lite` or `gemini-3.5-flash-lite`;
+the 3.1 Flash-Lite preview has been shut down. Dedicated models such as
+`gemini-transcribe-1` and `gemini-3.5-transcribe` require a separate transcription
+request configuration and are not yet integrated. Entering one in the current
+general-purpose AI editor is not sufficient to enable it. They can be evaluated
+against Flash-Lite using the same Bengali/English recordings before choosing a
+default. See Google's [transcription guide](https://aistudio.google.com/docs/transcribe).
+
 Connection testing sends a text prompt. A successful text ping does not prove
 that a model accepts audio; the Voice screen makes this distinction. Audio
 protocol/container support varies across OpenAI-compatible providers. The

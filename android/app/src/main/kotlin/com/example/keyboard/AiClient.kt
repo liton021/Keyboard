@@ -82,7 +82,7 @@ internal object AiClient {
                         "contents",
                         JSONArray().put(JSONObject().put("role", "user").put("parts", parts))
                     )
-                    .put("generationConfig", JSONObject().put("temperature", 0.1))
+                    .put("generationConfig", geminiGenerationConfig(backend.model))
                     .toString()
                 Request("$base/models/${backend.model}:generateContent", body, bearer = false)
             }
@@ -117,6 +117,30 @@ internal object AiClient {
             }
         }
     }
+
+    private fun geminiGenerationConfig(model: String): JSONObject =
+        JSONObject().put("temperature", 0.1).apply {
+            // Keep dictation at the lowest documented reasoning level. Match
+            // known model IDs so a custom/older model never gets an unsupported
+            // thinking parameter. MINIMAL permits some internal reasoning;
+            // includeThoughts controls only the returned thought summaries.
+            val level = when (model) {
+                "gemini-3.1-flash-lite",
+                "gemini-3.1-flash-lite-preview",
+                "gemini-3.5-flash-lite",
+                "gemini-3-flash-preview",
+                "gemini-3.6-flash" -> "MINIMAL"
+                "gemini-3-pro-preview",
+                "gemini-3.1-pro-preview",
+                "gemini-3.8-flash" -> "LOW"
+                else -> null
+            }
+            if (level != null) {
+                put("thinkingConfig", JSONObject()
+                    .put("thinkingLevel", level)
+                    .put("includeThoughts", false))
+            }
+        }
 
     /** OpenAI names a handful of container formats; map ours onto that list. */
     private fun openAiAudioFormat(mime: String): String = when {
@@ -212,7 +236,7 @@ internal object AiClient {
                 val candidate = root.optJSONArray("candidates")?.optJSONObject(0)
                 val parts = candidate?.optJSONObject("content")?.optJSONArray("parts")
                 Pair(
-                    parts.joinText(),
+                    parts.joinText(excludeThoughts = true),
                     candidate?.optString("finishReason", "").orEmpty()
                 )
             }
@@ -243,11 +267,12 @@ internal object AiClient {
     }
 
     /** Gemini and the parts-style OpenAI content both return an array of text. */
-    private fun JSONArray?.joinText(): String {
+    private fun JSONArray?.joinText(excludeThoughts: Boolean = false): String {
         if (this == null) return ""
         val out = StringBuilder()
         for (i in 0 until length()) {
             val part = optJSONObject(i) ?: continue
+            if (excludeThoughts && part.optBoolean("thought", false)) continue
             out.append(part.optString("text"))
         }
         return out.toString()
