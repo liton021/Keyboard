@@ -25,8 +25,10 @@ internal class ClipboardRepository private constructor(private val app: Context,
     SQLiteOpenHelper(app, name, null, 2) {
     @Volatile var generation = 0L
         private set
-    private val directory = File(app.filesDir, "clipboard/clips")
-    private val sending = File(app.filesDir, "clipboard/sending")
+    private val storageRoot = if (name == "clipboard.db") "clipboard"
+        else "clipboard-test-${name.removeSuffix(".db")}"
+    private val directory = File(app.filesDir, "$storageRoot/clips")
+    private val sending = File(app.filesDir, "$storageRoot/sending")
     private val thumbnails = object : android.util.LruCache<String, Bitmap>(4 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
     }
@@ -52,12 +54,13 @@ internal class ClipboardRepository private constructor(private val app: Context,
         for (index in 0 until minOf(clip.itemCount, 8)) {
             if (!allowed()) break
             val item = clip.getItemAt(index)
+            val clipText = item.text
             val uri = item.uri
             val mime = uri?.let { runCatching { app.contentResolver.getType(it) }.getOrNull() }
             if (uri != null && mime?.startsWith("image/") == true && uri.scheme == "content") {
                 saved = saveImage(uri, mime, allowed) || saved
-            } else if (item.text != null && item.text.length <= MAX_TEXT) {
-                val text = item.text.toString()
+            } else if (clipText != null && clipText.length <= MAX_TEXT) {
+                val text = clipText.toString()
                 if (text.isNotBlank() && allowed()) saved = save(text, null, "text/plain", hash(text.toByteArray())) || saved
             }
         }
@@ -125,7 +128,10 @@ internal class ClipboardRepository private constructor(private val app: Context,
     @Synchronized fun pin(ids: Set<Long>, pinned: Boolean): Boolean {
         if (pinned) {
             val current = readableDatabase.rawQuery("SELECT COUNT(*) FROM clips WHERE pinned=1", null).use { it.moveToFirst(); it.getInt(0) }
-            if (current + ids.size > 100) return false
+            val newPins = ids.count { id -> readableDatabase.rawQuery("SELECT pinned FROM clips WHERE id=?", arrayOf(id.toString())).use {
+                it.moveToFirst() && it.getInt(0) == 0
+            } }
+            if (current + newPins > 100) return false
         }
         ids.forEach { writableDatabase.update("clips", ContentValues().apply { put("pinned", if (pinned) 1 else 0) }, "id=?", arrayOf(it.toString())) }
         return true

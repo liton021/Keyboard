@@ -67,6 +67,7 @@ internal class ClipboardPanel(
     }
     private fun update(action: (Set<Long>) -> Boolean) {
         val ids = selected.toSet()
+        if (ids.isEmpty()) return
         scope.launch {
             // Freeze the selection until the serialized storage update completes.
             mode.isEnabled = false; actions.isEnabled = false
