@@ -30,12 +30,12 @@ class TypingPerformanceTest {
         try {
             for (language in listOf("en", "bn")) for (delay in listOf(0L, 20L)) {
                 repository.updateBlocking { it.copy(language = language, haptics = false, sound = false) }
+                val editorDescription = "Benchmark editor $language $delay"
                 context.startActivity(Intent().setClassName(context, "com.example.keyboard.TypingBenchmarkActivity")
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-                    .putExtra("editor_delay_ms", delay))
-                val editor = device.wait(Until.findObject(By.desc("Benchmark editor")), 5_000)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                    .putExtra("editor_delay_ms", delay).putExtra("scenario", editorDescription))
+                val editor = device.wait(Until.findObject(By.desc(editorDescription)), 10_000)
                 assertNotNull(editor)
-                editor.click()
                 assertTrue("IME did not open for $language/$delay", device.wait(Until.hasObject(By.desc("Space, ${if (language == "bn") "বাংলা" else "English"}")), 20_000))
                 device.waitForIdle()
                 val letters = "amibanglaboli".repeat(3)
@@ -67,7 +67,7 @@ class TypingPerformanceTest {
                     val rules = context.assets.open("avro/AvroPhonetic.tsv").bufferedReader().use { it.readText() }
                     PhoneticEngine(AvroGrammar.parse(rules)).convert(letters)
                 }
-                assertEquals(expected, device.findObject(By.desc("Benchmark editor")).text)
+                assertEquals(expected, device.findObject(By.desc(editorDescription)).text)
                 val ordered = timings.sorted()
                 results.put(JSONObject().put("language", language).put("editor_read_delay_ms", delay)
                     .put("keys", timings.size).put("editor_reads", reads).put("elapsed_ms", elapsed)
@@ -84,10 +84,10 @@ class TypingPerformanceTest {
                     a.click()
                     device.waitForIdle()
                     assertEquals(letters.dropLast(1) + "a" + letters.last(),
-                        device.findObject(By.desc("Benchmark editor")).text)
+                        device.findObject(By.desc(editorDescription)).text)
                     device.findObject(By.desc("Backspace")).click()
                     device.waitForIdle()
-                    assertEquals(letters, device.findObject(By.desc("Benchmark editor")).text)
+                    assertEquals(letters, device.findObject(By.desc(editorDescription)).text)
 
                     // Tap the visible margin just outside a key surface. It is
                     // still part of the intended key hit target.
@@ -95,7 +95,7 @@ class TypingPerformanceTest {
                     device.click(edge.left - 2, edge.centerY())
                     device.waitForIdle()
                     assertEquals(letters.dropLast(1) + "a" + letters.last(),
-                        device.findObject(By.desc("Benchmark editor")).text)
+                        device.findObject(By.desc(editorDescription)).text)
                 }
             }
         } finally {

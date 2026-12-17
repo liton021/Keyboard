@@ -30,7 +30,7 @@ The new native app uses one save path; no Dart/native JSON model duplication,
 MethodChannel, cached Flutter preference snapshot or parallel AI settings UI
 remains. Legacy preferences are import inputs only.
 
-The emoji button remains a placeholder. Direct Bengali layouts, next-word
+Holding comma opens the existing emoji placeholder. Direct Bengali layouts, next-word
 prediction and personal learning are not part of the migration.
 
 After migration, dedicated Gemini Transcribe Live support adds PCM audio
@@ -45,3 +45,8 @@ taps write into a separate process editor with ordinary and delayed text-query
 responses. Reports contain handler durations and surrounding-text read counts,
 never the text or keys typed. Cursor moves, backspace and key-margin taps are
 checked alongside the timing measurements.
+
+The later compact layout intentionally updates the migration's original key
+geometry to follow the user's Gboard reference. It adds a directly accessible
+number row and comma, keeps letter/digit long presses, and gives the spacebar
+more width. UI checks verify aligned number/letter columns and actual input.

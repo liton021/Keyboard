@@ -115,6 +115,13 @@ class NativeUiTest {
         editor.click()
         assertTrue(device.wait(Until.hasObject(By.desc("Switch English and Bangla; hold for keyboard picker")), 5_000))
         pumpCompose()
+        val q = device.findObject(By.desc("q; hold for 1")).visibleBounds
+        val number = device.findObject(By.desc("1")).visibleBounds
+        assertTrue("Number row sits above QWERTY", number.bottom <= q.top)
+        assertEquals("Number and letter columns align", number.centerX(), q.centerX())
+        assertTrue("Letter boxes have compact proportions", q.height() < q.width() * 1.6)
+        val space = device.findObject(By.desc("Space, English")).visibleBounds
+        assertTrue("Spacebar spans more than three letter keys", space.width() > q.width() * 3)
         fun tap(description: String) {
             val key = device.wait(Until.findObject(By.desc(description)), 5_000)
             assertNotNull("Key missing: $description", key)
@@ -124,6 +131,12 @@ class NativeUiTest {
         tap("i; hold for 8")
         tap("Space, English")
         waitForPreviewText("hi ")
+        tap("1")
+        tap("2")
+        tap("3")
+        tap("Comma; hold for emoji")
+        tap("Space, English")
+        waitForPreviewText("hi 123, ")
         screenshot("ime-english-light")
         tap("Switch English and Bangla; hold for keyboard picker")
         tap("a")

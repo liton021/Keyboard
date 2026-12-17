@@ -100,9 +100,8 @@ class KeyView(context: Context) : FrameLayout(context) {
         pressedBg.setColor(keyColors.second)
 
         val strokeColor = if (active) activeBorderColor else borderColor
-        // Aero: keys carry no outline — depth comes from the fill step plus the
-        // view's elevation shadow. A stroke is only drawn if a palette actually
-        // asks for one, so an outlined theme stays possible.
+        // The palette uses tonal key surfaces. A stroke is drawn only when
+        // a palette asks for one, so an outlined theme remains possible.
         if (strokeColor != Color.TRANSPARENT) {
             val strokeWidth = dp(1)
             normalBg.setStroke(strokeWidth, strokeColor)

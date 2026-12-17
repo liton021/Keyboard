@@ -57,9 +57,9 @@ import kotlinx.coroutines.launch
  *
  * Layout:
  *  - one top row: tools, offline suggestions, or active voice controls
- *  - letters: QWERTY with number superscripts (q¹ w² … p⁰)
+ *  - number row above compact QWERTY keys; letters retain number long presses
  *  - symbols: two pages (1234 page included) + "=<\" alternate set
- *  - bottom row: ?123 · emoji · language switch · space · . · return icon
+ *  - bottom row: ?123 · comma · language switch · space · . · return icon
  *  - breathing strip below the keys (space for the system IME switcher)
  */
 class KeyboardService : InputMethodService() {
@@ -194,14 +194,14 @@ class KeyboardService : InputMethodService() {
         Log.d(TAG, "onCreateInputView")
         loadPrefs()
         try {
-            container = LinearLayout(this).apply {
+            container = object : LinearLayout(this) {
+                override fun shouldDelayChildPressedState() = false
+            }.apply {
                 orientation = LinearLayout.VERTICAL
                 setBackgroundColor(palette().background)
-                // 4dp + the 3dp key margins = the 7dp inset of the Aero mock;
-                // shadows are allowed to bleed into that band.
                 clipChildren = false
                 clipToPadding = false
-                setPadding(dp(4), dp(4), dp(4), dp(4))
+                setPadding(dp(2), dp(2), dp(2), dp(2))
             }
             rebuild()
             return container!!
@@ -341,15 +341,10 @@ class KeyboardService : InputMethodService() {
         shiftKeyView = null
         root.setBackgroundColor(palette().background)
         root.removeAllViews()
-        // 1px light line where the keyboard meets the app: the frosted-glass
-        // edge cue that makes the panel read as a raised surface, not a strip.
-        root.addView(View(this).apply {
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1))
-            setBackgroundColor(palette().topEdge)
-        })
         root.addView(toolbarRow())
         when (page) {
             Page.LETTERS -> {
+                root.addView(numberRow())
                 root.addView(letterRow1())
                 root.addView(letterRow2())
                 root.addView(letterRow3())
@@ -429,6 +424,7 @@ class KeyboardService : InputMethodService() {
             weight = 1.8f, rowHeightDp = TOOLBAR_ROW_DP, flat = true, iconDp = 20,
             iconRes = R.drawable.ic_gear, onClick = { openAiSettings() }
         ).apply { contentDescription = "AI settings" })
+        addVoiceStatus(row)
         if (editorPolicy.voice) {
             val mic = makeKey(
                 weight = 1.8f, rowHeightDp = TOOLBAR_ROW_DP, flat = true,
@@ -437,7 +433,6 @@ class KeyboardService : InputMethodService() {
             mic.setOnLongClickListener { openAiSettings(); true }
             row.addView(mic)
         }
-        addVoiceStatus(row)
     }
 
     private fun buildVoiceRow(row: LinearLayout) {
@@ -515,6 +510,10 @@ class KeyboardService : InputMethodService() {
     private fun letterRow1(): LinearLayout =
         rowOf(*LETTER_ROW1.indices.map { i -> letterKey(LETTER_ROW1[i].toString(), NUMBERS[i].toString()) }.toTypedArray())
 
+    private fun numberRow(): LinearLayout = rowOf(
+        *NUMBERS.map { symbolKey(it.toString(), NUMBER_ROW_DP, 18f) }.toTypedArray(), heightDp = NUMBER_ROW_DP,
+    )
+
     private fun letterRow2(): LinearLayout =
         rowOf(
             spacer(secondRowInset()),
@@ -559,14 +558,18 @@ class KeyboardService : InputMethodService() {
     }
 
     private fun bottomRowLetters(): LinearLayout {
-        val mode = makeKey(weight = 1.3f, wide = true, label = "?123", sp = 13f, bold = true, rowHeightDp = BOTTOM_ROW_DP) {
+        val mode = makeKey(weight = 1.4f, wide = true, pill = true, label = "?123", sp = 14f, rowHeightDp = BOTTOM_ROW_DP) {
             finishComposition()
             page = Page.SYMBOLS_1
             symbolAlt = false
             rebuild()
         }
-        val emoji = makeKey(weight = 1f, wide = true, iconRes = R.drawable.ic_sticker, rowHeightDp = BOTTOM_ROW_DP) {
+        val comma = makeKey(weight = 1f, wide = true, label = ",", sp = 22f, rowHeightDp = BOTTOM_ROW_DP) {
+            commitRaw(",")
+        }.apply { contentDescription = "Comma; hold for emoji" }
+        comma.setOnLongClickListener {
             Toast.makeText(this, "Emoji input is coming in a later update.", Toast.LENGTH_SHORT).show()
+            true
         }
         val globe = makeKey(weight = 1f, wide = true, iconRes = R.drawable.ic_globe, rowHeightDp = BOTTOM_ROW_DP) {
             switchLanguage()
@@ -576,7 +579,7 @@ class KeyboardService : InputMethodService() {
             true
         }
         val space = makeKey(
-            weight = 3f, label = effectiveLanguage.label, sp = 13f, pill = true,
+            weight = 4.2f, label = effectiveLanguage.label, sp = 14f,
             rowHeightDp = BOTTOM_ROW_DP
         ) {
             commitRaw(" ")
@@ -586,14 +589,14 @@ class KeyboardService : InputMethodService() {
             commitRaw(punctuation)
         }
         if (punctuation != ".") dot.setOnLongClickListener { commitRaw("."); true }
-        enterKey = makeKey(weight = 1.5f, wide = true, accent = true, iconRes = R.drawable.ic_enter, rowHeightDp = BOTTOM_ROW_DP) {
+        enterKey = makeKey(weight = 1.4f, wide = true, pill = true, accent = true, iconRes = R.drawable.ic_enter, rowHeightDp = BOTTOM_ROW_DP) {
             pressEnter()
         }
-        return rowOf(mode, emoji, globe, space, dot, enterKey!!, heightDp = BOTTOM_ROW_DP)
+        return rowOf(mode, comma, globe, space, dot, enterKey!!, heightDp = BOTTOM_ROW_DP)
     }
 
     private fun bottomRowSymbols(pageTarget: String): LinearLayout {
-        val abc = makeKey(weight = 1.3f, wide = true, label = "ABC", sp = 13f, bold = true, rowHeightDp = BOTTOM_ROW_DP) {
+        val abc = makeKey(weight = 1.4f, wide = true, pill = true, label = "ABC", sp = 14f, rowHeightDp = BOTTOM_ROW_DP) {
             page = Page.LETTERS
             symbolAlt = false
             rebuild()
@@ -608,7 +611,7 @@ class KeyboardService : InputMethodService() {
             rebuild()
         }
         val space = makeKey(
-            weight = 3f, label = effectiveLanguage.label, sp = 13f, pill = true,
+            weight = 4.2f, label = effectiveLanguage.label, sp = 14f,
             rowHeightDp = BOTTOM_ROW_DP
         ) {
             commitRaw(" ")
@@ -617,7 +620,7 @@ class KeyboardService : InputMethodService() {
             commitRaw(".")
             returnToLettersIfNeeded()
         }
-        enterKey = makeKey(weight = 1.5f, wide = true, accent = true, iconRes = R.drawable.ic_enter, rowHeightDp = BOTTOM_ROW_DP) {
+        enterKey = makeKey(weight = 1.4f, wide = true, pill = true, accent = true, iconRes = R.drawable.ic_enter, rowHeightDp = BOTTOM_ROW_DP) {
             pressEnter()
             returnToLettersIfNeeded()
         }
@@ -627,12 +630,12 @@ class KeyboardService : InputMethodService() {
     private fun letterKey(c: String, superDigit: String?): KeyView {
         // The visible label must follow shift just like the committed character.
         val label = letterLabel(c, isShifted)
-        val key = makeKey(weight = 1f, label = label, sp = 22f, superScript = superDigit) { commitChar(c) }
+        val key = makeKey(weight = 1f, label = label, sp = 22f) { commitChar(c) }
         key.tag = c
         key.contentDescription = letterDescription(label, superDigit)
         letterKeyViews += key
         if (superDigit != null) {
-            // Gboard-style: tap = letter, long-press = the superscript number
+            // Tap enters the letter; holding retains its number shortcut.
             key.setOnLongClickListener {
                 commitRaw(superDigit)
                 true
@@ -688,11 +691,12 @@ class KeyboardService : InputMethodService() {
     private fun symbols(s: String): Array<KeyView> =
         s.split(" ").map { symbolKey(it) }.toTypedArray()
 
-    private fun symbolKey(c: String): KeyView {
-        val key = makeKey(weight = 1f, label = c, sp = 18f) {
+    private fun symbolKey(c: String, rowHeightDp: Int = KEY_ROW_DP, sp: Float = 18f): KeyView {
+        val key = makeKey(weight = 1f, label = c, sp = sp, rowHeightDp = rowHeightDp) {
             commitRaw(c)
             returnToLettersIfNeeded()
         }
+        key.contentDescription = c
         // In Bangla text, hold a digit for its Bengali form. Numeric/PIN fields
         // stay ASCII because the target editor may reject Bengali numerals.
         if (effectiveLanguage == KeyboardLanguage.BANGLA && c.length == 1 && c[0] in '0'..'9') {
@@ -721,9 +725,8 @@ class KeyboardService : InputMethodService() {
     ): KeyView {
         val p = palette()
         val highlighted = active || accent
-        // Letters are the softest, function keys a touch rounder, and the
-        // spacebar is a full pill — that shape contrast is what lets the eye
-        // find the big keys without any outlines or labels.
+        // Consistent small corners make the grid legible. Only the two end
+        // controls on the bottom row use capsule shapes.
         val radius = when {
             pill -> rowHeightDp / 2f
             wide || flat -> KEY_CORNER_RADIUS_FN_DP
@@ -746,18 +749,14 @@ class KeyboardService : InputMethodService() {
             activeBorderColor = borderColor
             this.active = highlighted
             cornerRadiusDp = radius
-            // No border means the depth has to come from somewhere: a small
-            // real shadow does it, and the toolbar's flat keys opt out.
-            keyElevation = if (flat) 0f else KEY_ELEVATION_DP * resources.displayMetrics.density
-            // The key stays 1dp inside the row on both sides so its shadow has
-            // room without stealing the next row's touch area.
-            val keyHeight = rowHeightDp - if (flat) 0 else KEY_SHADOW_GAP_DP
+            keyElevation = 0f
+            val keyHeight = rowHeightDp - if (flat) 0 else KEY_VERTICAL_INSET_DP
             layoutParams = LinearLayout.LayoutParams(0, dp(keyHeight), weight).apply {
                 leftMargin = dp(KEY_MARGIN_DP)
                 rightMargin = dp(KEY_MARGIN_DP)
                 if (!flat) {
-                    topMargin = dp(KEY_SHADOW_GAP_DP / 2)
-                    bottomMargin = dp(KEY_SHADOW_GAP_DP / 2)
+                    topMargin = dp(KEY_VERTICAL_INSET_DP / 2)
+                    bottomMargin = dp(KEY_VERTICAL_INSET_DP / 2)
                 }
             }
         }
@@ -783,17 +782,16 @@ class KeyboardService : InputMethodService() {
         vararg views: View,
         heightDp: Int = KEY_ROW_DP
     ): LinearLayout {
-        val row = LinearLayout(this).apply {
+        val row = object : LinearLayout(this) {
+            override fun shouldDelayChildPressedState() = false
+        }.apply {
             orientation = LinearLayout.HORIZONTAL
-            // Keys are shorter than the row (shadow gap) and their elevation
-            // shadow spills a little: let it, or the shadow reads as a cut.
             clipChildren = false
             clipToPadding = false
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(heightDp)
             ).apply {
-                // gap between the main rows, none before the bottom row
-                if (heightDp == KEY_ROW_DP) bottomMargin = dp(ROW_GAP_DP)
+                if (heightDp != BOTTOM_ROW_DP) bottomMargin = dp(ROW_GAP_DP)
             }
         }
         views.forEach { row.addView(it) }
@@ -1701,19 +1699,16 @@ class KeyboardService : InputMethodService() {
                 "transcript text — no explanations, labels, timestamps or language names. " +
                 "Keep the original language of the speech."
 
-        // Aero geometry: airy gutters, soft corners, taller rows. The shadow
-        // gap is the room each key needs inside its row so its elevation
-        // shadow is not clipped by the row bounds.
-        const val KEY_ROW_DP = 58
-        const val BOTTOM_ROW_DP = 60
-        const val TOOLBAR_ROW_DP = 44
-        const val ROW_GAP_DP = 6
-        const val KEY_MARGIN_DP = 3
-        const val KEY_CORNER_RADIUS_DP = 13f
-        const val KEY_CORNER_RADIUS_FN_DP = 15f
-        const val KEY_SHADOW_GAP_DP = 2
-        const val KEY_ELEVATION_DP = 1.6f
-        const val BREATH_BAR_DP = 36
+        const val KEY_ROW_DP = 44
+        const val NUMBER_ROW_DP = 38
+        const val BOTTOM_ROW_DP = 48
+        const val TOOLBAR_ROW_DP = 40
+        const val ROW_GAP_DP = 2
+        const val KEY_MARGIN_DP = 2
+        const val KEY_CORNER_RADIUS_DP = 6f
+        const val KEY_CORNER_RADIUS_FN_DP = 6f
+        const val KEY_VERTICAL_INSET_DP = 4
+        const val BREATH_BAR_DP = 24
         const val BACKSPACE_START_MS = 400L
         const val BACKSPACE_REPEAT_MS = 55L
 

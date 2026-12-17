@@ -23,12 +23,13 @@ build. The package and IME component stay `com.example.keyboard` and
 
 ## Features
 
-- English QWERTY, shift/one-shot/caps lock, number hints and long-press numbers.
+- Compact English QWERTY, a visible number row, shift/one-shot/caps lock and
+  number long presses. Even rectangular key boxes follow the user's Gboard reference.
 - Bengali phonetic composition with bundled Avro rules and offline Bengali
   and English word completions. There is no autocorrect or personal learning.
 - One toolbar row: tools, up to three candidates, or recording controls.
 - Symbol pages, Bengali digit long-presses, language-labelled spacebar and
-  editor actions. Keyboard row heights and geometry are preserved.
+  editor actions, a direct comma key and a wider rectangular spacebar.
 - Selection-aware composition/backspace, sensitive-field rules, numeric fields
   and stale-response guards. Password/PIN fields disable suggestions and voice.
 - Optional AI dictation: record, cancel or send, with a three-minute cap.
@@ -40,7 +41,7 @@ build. The package and IME component stay `com.example.keyboard` and
 - Jade light/dark/system themes and bundled Hind Siliguri typography. The same
   preference applies to the app and keyboard.
 
-The emoji key remains a placeholder. Emoji input, direct Bengali layouts and
+Hold comma for the existing emoji placeholder. Emoji input, direct Bengali layouts and
 next-word prediction are future features, separate from this migration.
 
 ## Storage and upgrades
@@ -197,6 +198,8 @@ Bundled source/license details are in [THIRD_PARTY.md](THIRD_PARTY.md).
 Typing latency measurements and their limits are documented in
 [typing performance](docs/typing-performance.md). Per-device JSON reports are
 attached to the corresponding CI preview release.
+The [keyboard layout reference](docs/keyboard-layout-reference.md) records the
+compact key shapes, spacing and palette used for this revision.
 
 Debug IME failures with `adb logcat -s OneLitonIME`; the historical log tag is
 kept stable. Do not change the package/service names for a display-name rebrand.

@@ -27,3 +27,19 @@ Before implementation the plan was checked against the migration brief: reuse
 the familiar geometry and palette, give the AI sequence its own page, and keep
 permission and provider details next to the action they affect. Review actual
 emulator screenshots in GitHub Actions for contrast, wrapping and touch targets.
+
+The subsequent keyboard revision follows the user's Gboard reference with a
+compact number row, softly rounded rectangular keys, regular gutters and a
+wider spacebar. The app keeps the settings colors above; the IME uses quieter
+neutral surfaces with pale Jade actions. Exact tokens and geometry are in
+[keyboard layout reference](keyboard-layout-reference.md).
+
+Press feedback is immediate. Typing avoids repeated editor queries when Android
+confirms the composing range and coalesces suggestion refreshes on a frame.
+[Typing performance](typing-performance.md) records measured handler times and
+the limits of the emulator benchmark.
+
+Gemini Transcribe Live streams microphone PCM while showing uninserted text in
+the toolbar. Send commits the completed transcript; Cancel or leaving the editor
+discards it. Connection progress and failure remain visible in the same toolbar,
+and retry/fallback replays only the audio from the current recording.
