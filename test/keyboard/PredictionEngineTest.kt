@@ -27,7 +27,10 @@ fun main(args: Array<String>) {
     test("starter context handles partial words, next words and three scripts") {
         check(predict("", "hel").any { it.text == "hello" })
         check(predict("how are ").first().text == "you")
-        check(predict("onek ").map { it.text }.containsAll(listOf("din", "besi", "kichu")))
+        val romanNext = predict("onek ").map { it.text }
+        check(romanNext.first() == "din" && romanNext.all { it in setOf("din", "besi", "kichu", "bhalo", "valo") }) {
+            "Unhelpful Roman Bangla continuations: $romanNext"
+        }
         check(predict("আমি ভালো ", language = KeyboardLanguage.BANGLA).any { it.text == "আছি" })
         check(predict("good night ").any { it.text == "🌙" && it.kind == CandidateKind.EMOJI })
         check(predict("").isEmpty())

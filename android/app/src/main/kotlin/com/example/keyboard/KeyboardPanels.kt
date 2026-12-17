@@ -166,6 +166,7 @@ internal class EmojiPanel(
     private val tabs = HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false }
     private val tabRow = LinearLayout(context)
     private val searchKeys = LinearLayout(context).apply { orientation = VERTICAL; visibility = GONE }
+    private val footer = LinearLayout(context)
     private val emojiAdapter = Emojis()
     private val grid = RecyclerView(context).apply {
         layoutManager = GridLayoutManager(context, maxOf(6, resources.displayMetrics.widthPixels / context.px(43)))
@@ -183,10 +184,9 @@ internal class EmojiPanel(
         addView(header)
         tabs.addView(tabRow); addView(tabs, LayoutParams(LayoutParams.MATCH_PARENT, context.px(34)))
         addView(grid, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
-        addView(searchKeys, LayoutParams(LayoutParams.MATCH_PARENT, context.px(132)))
-        val footer = LinearLayout(context)
+        addView(searchKeys, LayoutParams(LayoutParams.MATCH_PARENT, context.px(100)))
         footer.addView(button("ABC", "Return to letters", back), LayoutParams(0, context.px(32), 1f))
-        footer.addView(label("Unicode 17.0", 11f), LayoutParams(0, context.px(32), 3f))
+        footer.addView(label("", 11f), LayoutParams(0, context.px(32), 3f))
         addView(footer)
         search.setOnClickListener { searching = !searching; rawQuery = ""; searchKeys.visibility = if (searching) VISIBLE else GONE; render() }
         buildSearchKeys(); render(); refreshRecents()
@@ -200,6 +200,8 @@ internal class EmojiPanel(
     }
     private fun render() {
         val query = if (banglaSearch) convert(rawQuery) else rawQuery
+        footer.visibility = if (searching) GONE else VISIBLE
+        tabs.visibility = if (searching) GONE else VISIBLE
         title.text = if (searching) query.ifEmpty { "Search emoji…" } else if (category == "Recent") {
             if (recent.isEmpty()) "Emoji" else "Recently used"
         } else category
@@ -218,6 +220,7 @@ internal class EmojiPanel(
     private fun showVariants(text: String) {
         val variants = catalog.variants(text)
         if (variants.size <= 1) return
+        tabs.visibility = VISIBLE
         tabRow.removeAllViews()
         tabRow.addView(button("×", "Close emoji variants") { render() }, LayoutParams(context.px(36), LayoutParams.MATCH_PARENT))
         variants.forEach { entry -> tabRow.addView(button(entry.text, "Emoji variant: ${entry.name}") {

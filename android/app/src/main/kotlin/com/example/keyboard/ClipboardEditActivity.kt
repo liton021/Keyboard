@@ -28,6 +28,12 @@ class ClipboardEditActivity : ComponentActivity() {
             val inset = (20 * resources.displayMetrics.density).toInt()
             setPadding(inset, inset, inset, inset)
         }
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
+            val bars = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+            val padding = (20 * resources.displayMetrics.density).toInt()
+            view.setPadding(padding + bars.left, padding + bars.top, padding + bars.right, padding + bars.bottom)
+            insets
+        }
         root.addView(TextView(this).apply { text = if (id < 0) "New clipboard text" else "Edit clipboard text"; textSize = 22f })
         root.addView(field, LinearLayout.LayoutParams(-1, 0, 1f))
         root.addView(Button(this).apply {

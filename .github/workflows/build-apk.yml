@@ -49,6 +49,8 @@ jobs:
             echo "KEYBOARD_KEYSTORE=$RUNNER_TEMP/keyboard.p12" >> "$GITHUB_ENV"
           fi
       - name: Existing keyboard regression suites
+        id: regressions
+        continue-on-error: true
         env:
           TEST_LOG: ${{ runner.temp }}/keyboard-regressions.log
         run: ./scripts/test_keyboard_layout.sh
@@ -60,6 +62,9 @@ jobs:
         run: |
           set -o pipefail
           ./gradlew --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease :app:bundleRelease :legacy-fixture:assembleDebug 2>&1 | tee "$RUNNER_TEMP/native-build.log"
+      - name: Require keyboard regression suites
+        if: steps.regressions.outcome != 'success'
+        run: exit 1
       - name: Verify native package and signing
         env:
           GH_TOKEN: ${{ github.token }}
