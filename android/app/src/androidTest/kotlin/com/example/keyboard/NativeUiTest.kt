@@ -1,6 +1,7 @@
 package com.example.keyboard
 
 import android.content.Intent
+import android.os.Build
 import android.os.Environment
 import android.os.SystemClock
 import androidx.compose.ui.test.*
@@ -122,6 +123,12 @@ class NativeUiTest {
         assertTrue("Letter boxes have compact proportions", q.height() < q.width() * 1.6)
         val space = device.findObject(By.desc("Space, English")).visibleBounds
         assertTrue("Spacebar spans more than three letter keys", space.width() > q.width() * 3)
+        if (Build.VERSION.SDK_INT >= 30) {
+            val navigation = compose.activity.window.decorView.rootWindowInsets
+                .getInsets(android.view.WindowInsets.Type.navigationBars())
+            assertTrue("Bottom keys must stay above the system navigation bar",
+                space.bottom <= device.displayHeight - navigation.bottom)
+        }
         fun tap(description: String) {
             val key = device.wait(Until.findObject(By.desc(description)), 5_000)
             assertNotNull("Key missing: $description", key)

@@ -30,6 +30,8 @@ switch and return retain capsule-shaped ends.
 Both symbol pages occupy the same grid height as the number-and-letter page.
 Their three rows share that height evenly, keeping the spacebar, toolbar and
 editor in place while switching pages.
+The bottom strip follows Android's navigation-bar inset, with a 24 dp minimum,
+so the system keyboard switcher and navigation buttons cannot cover the keys.
 
 ```text
   settings        suggestions / voice         microphone

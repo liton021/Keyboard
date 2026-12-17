@@ -30,6 +30,8 @@ import android.widget.LinearLayout
 import android.widget.Space
 import android.widget.TextView
 import android.widget.Toast
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import com.example.keyboard.KeyboardLayout.EDGE_KEY_WEIGHT
 import com.example.keyboard.KeyboardLayout.LETTER_ROW1
 import com.example.keyboard.KeyboardLayout.LETTER_ROW2
@@ -68,6 +70,8 @@ class KeyboardService : InputMethodService() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private var container: LinearLayout? = null
+    private var navigationStrip: View? = null
+    private var navigationBottom = 0
     private var enterKey: KeyView? = null
 
     private var shiftMode = ShiftMode.OFF
@@ -202,6 +206,11 @@ class KeyboardService : InputMethodService() {
                 clipChildren = false
                 clipToPadding = false
                 setPadding(dp(2), dp(2), dp(2), dp(2))
+                ViewCompat.setOnApplyWindowInsetsListener(this) { _, insets ->
+                    navigationBottom = insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
+                    updateNavigationStrip()
+                    insets
+                }
             }
             rebuild()
             return container!!
@@ -365,10 +374,19 @@ class KeyboardService : InputMethodService() {
         // the device setting shows it) its own strip instead of overlapping
         // the keys — exactly what Gboard's bottom bar does.
         root.addView(View(this).apply {
+            navigationStrip = this
             layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(BREATH_BAR_DP)
+                ViewGroup.LayoutParams.MATCH_PARENT, maxOf(dp(BREATH_BAR_DP), navigationBottom)
             )
         })
+    }
+
+    private fun updateNavigationStrip() {
+        val strip = navigationStrip ?: return
+        val height = maxOf(dp(BREATH_BAR_DP), navigationBottom)
+        if (strip.layoutParams.height != height) {
+            strip.layoutParams = strip.layoutParams.apply { this.height = height }
+        }
     }
 
     /** One fixed-height row: tools, word suggestions, or ongoing voice input. */
@@ -488,7 +506,7 @@ class KeyboardService : InputMethodService() {
         for (i in suggestionViews.indices) {
             val word = slots[i]
             val view = suggestionViews[i]
-            val placeholder = if (effectiveLanguage == KeyboardLanguage.BANGLA) "টাইপ করুন" else "Type for suggestions"
+            val placeholder = if (effectiveLanguage == KeyboardLanguage.BANGLA) "টাইপ করুন" else "Suggestions"
             val text = word ?: if (i == 1 && current == null) placeholder else ""
             if (!TextUtils.equals(view.text, text)) view.text = text
             val enabled = word != null && canChoose

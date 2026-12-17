@@ -51,9 +51,38 @@ settles. The reduction in the delayed-editor median directly shows that the
 usual key handler no longer waits for two text queries. It does not establish a
 phone frame-rate or overall latency guarantee. The same run passed build,
 JVM/lint and functional UI/Live tests on both APIs, but its API 24 benchmark
-again failed during IME startup between instrumentation processes. Running the
-functional and timing tests in one instrumentation process addresses that
-fixture lifecycle problem in the next verification run.
+again failed during IME startup between instrumentation processes. The tests
+now share one instrumentation process and reuse a focused editor Activity with
+a unique accessibility description for each scenario, avoiding stale editor
+objects while the IME resizes the window.
+
+## Compact layout verification
+
+[CI run 49969414325](https://github.com/liton021/Keyboard/actions/runs/49969414325)
+on commit `5782024` passed build, lint, JVM regressions, upgrade/fresh-install,
+UI, Live and timing checks on both APIs. All eight 39-letter scenarios produced
+the exact expected text; cursor-move, backspace and key-margin checks also passed.
+
+| Android API | Language | Query delay | Queries / 39 keys | Handler median | Handler p95 |
+|---|---|---:|---:|---:|---:|
+| 36 | English | 0 ms | 0 | 0.34 ms | 15.20 ms |
+| 36 | English | 20 ms | 0 | 0.46 ms | 8.08 ms |
+| 36 | Bengali | 0 ms | 0 | 1.13 ms | 8.16 ms |
+| 36 | Bengali | 20 ms | 0 | 0.83 ms | 5.33 ms |
+| 24 | English | 0 ms | 0 | 1.83 ms | 7.15 ms |
+| 24 | English | 20 ms | 3 | 1.29 ms | 8.26 ms |
+| 24 | Bengali | 0 ms | 5 | 1.27 ms | 5.61 ms |
+| 24 | Bengali | 20 ms | 2 | 1.52 ms | 5.90 ms |
+
+On API 36 the delayed-editor median fell from 65.14 to 0.46 ms in English and
+71.47 to 0.83 ms in Bengali. API 24 has no valid original baseline. Its delayed
+samples still contain individual 48–49 ms outliers when conservative text
+queries are needed. These measurements establish reduced blocking in the
+handler, not equivalence with Gboard's full tap-to-display latency.
+
+Screenshot review of this run found the API 36 system navigation bar overlapping
+bottom keys despite passing functional tests. The follow-up uses the actual
+navigation-bar inset and adds a check that the entire bottom row stays clear.
 
 ## Implementation
 
