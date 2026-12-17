@@ -36,15 +36,20 @@ internal object AiClient {
         backend: AiBackend,
         prompt: String,
         audioBase64: String? = null,
-        audioMime: String = "audio/ogg"
+        audioMime: String = "audio/ogg",
+        isCancelled: () -> Boolean = { false },
     ): String {
+        if (backend.isLiveTranscription) {
+            if (audioBase64 == null) throw AiCallException(AiErrorKind.BAD_REQUEST, "Live transcription requires audio")
+            return GeminiLiveClient.transcribe(backend, audioBase64, audioMime, isCancelled)
+        }
         val request = prepare(backend, prompt, audioBase64, audioMime)
         val raw = post(request, backend)
         return parse(backend.kind, raw)
     }
 
     /** Convenience for the "does this key work?" check. */
-    fun ping(backend: AiBackend): String = complete(backend, PING_PROMPT)
+    fun ping(backend: AiBackend): String = if (backend.isLiveTranscription) GeminiLiveClient.ping(backend) else complete(backend, PING_PROMPT)
 
     // region request building
 

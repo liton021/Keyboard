@@ -95,6 +95,7 @@ class KeyboardService : InputMethodService() {
     private var renderedToolbarMode: ToolbarMode? = null
     private var renderedVoiceState: VoiceState? = null
     private val suggestionViews = mutableListOf<TextView>()
+    private var toolbarRefreshPosted = false
     private var selectionStart = -1
     private var selectionEnd = -1
     private var composingStart = -1
@@ -103,6 +104,10 @@ class KeyboardService : InputMethodService() {
     // Voice dictation state (BYOK, with an automatic failover chain)
     private var voiceState = VoiceState.IDLE
     private var recorder: MediaRecorder? = null
+    private var pcmRecorder: PcmVoiceRecorder? = null
+    private var liveSession: GeminiLiveClient.Session? = null
+    private var livePreview = ""
+    private var liveRecording = false
     private var recordingFile: File? = null
     private var recordingMimeType = "audio/ogg"
     private var recordingStartedMs = 0L
@@ -300,7 +305,7 @@ class KeyboardService : InputMethodService() {
                 completions = emptyList()
             }
         }
-        refreshToolbar()
+        scheduleToolbarRefresh()
     }
 
     @Suppress("DEPRECATION")
@@ -409,6 +414,16 @@ class KeyboardService : InputMethodService() {
         if (mode == ToolbarMode.SUGGESTIONS) updateSuggestionViews() else updateVoiceStatus()
     }
 
+    private fun scheduleToolbarRefresh() {
+        val row = toolbarView ?: return
+        if (toolbarRefreshPosted) return
+        toolbarRefreshPosted = true
+        row.postOnAnimation {
+            toolbarRefreshPosted = false
+            if (!destroyed) refreshToolbar()
+        }
+    }
+
     private fun buildToolsRow(row: LinearLayout) {
         row.addView(makeKey(
             weight = 1.8f, rowHeightDp = TOOLBAR_ROW_DP, flat = true, iconDp = 20,
@@ -482,10 +497,14 @@ class KeyboardService : InputMethodService() {
             val word = slots[i]
             val view = suggestionViews[i]
             val placeholder = if (effectiveLanguage == KeyboardLanguage.BANGLA) "টাইপ করুন" else "Type for suggestions"
-            view.text = word ?: if (i == 1 && current == null) placeholder else ""
-            view.isEnabled = word != null && canChoose
-            view.alpha = if (word != null && !canChoose) 0.65f else 1f
-            view.contentDescription = if (word != null) "Choose $word" else null
+            val text = word ?: if (i == 1 && current == null) placeholder else ""
+            if (!TextUtils.equals(view.text, text)) view.text = text
+            val enabled = word != null && canChoose
+            if (view.isEnabled != enabled) view.isEnabled = enabled
+            val alpha = if (word != null && !canChoose) 0.65f else 1f
+            if (view.alpha != alpha) view.alpha = alpha
+            val description = if (word != null) "Choose $word" else null
+            if (!TextUtils.equals(view.contentDescription, description)) view.contentDescription = description
         }
     }
 
@@ -752,9 +771,9 @@ class KeyboardService : InputMethodService() {
             labelColor = if (highlighted) p.onAccent else p.keyText,
             superColor = if (highlighted) p.onAccent else p.superColor
         )
+        key.onPress = { onKeyFeedback(key) }
         key.setOnClickListener {
             if (onClick == null) return@setOnClickListener
-            onKeyFeedback(key)
             onClick()
         }
         return key
@@ -778,6 +797,32 @@ class KeyboardService : InputMethodService() {
             }
         }
         views.forEach { row.addView(it) }
+        // Android buttons otherwise ignore taps in the visible key margins.
+        // Route those small gutters to the nearest key, keeping Android's
+        // normal long-press, cancellation, and multi-touch handling on keys.
+        var gutterTarget: View? = null
+        row.setOnTouchListener { _, event ->
+            if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                gutterTarget = views.filterIsInstance<KeyView>().minByOrNull { key ->
+                    kotlin.math.abs(event.x - (key.left + key.right) / 2f)
+                }?.takeIf { key ->
+                    event.x >= key.left - dp(KEY_MARGIN_DP * 2) &&
+                        event.x <= key.right + dp(KEY_MARGIN_DP * 2)
+                }
+            }
+            val target = gutterTarget
+            if (target == null) false else {
+                val forwarded = MotionEvent.obtain(event)
+                forwarded.offsetLocation(-target.left.toFloat(), -target.top.toFloat())
+                if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                    forwarded.setLocation(forwarded.x.coerceIn(1f, target.width - 1f),
+                        forwarded.y.coerceIn(1f, target.height - 1f))
+                }
+                try { target.dispatchTouchEvent(forwarded) } finally { forwarded.recycle() }
+                if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) gutterTarget = null
+                true
+            }
+        }
         return row
     }
 
@@ -816,6 +861,10 @@ class KeyboardService : InputMethodService() {
         if (chain.isEmpty()) {
             openAiSettings()
             showVoiceStatus("No AI key — add one in the screen that just opened")
+            return
+        }
+        if (chain.any { it.isLiveTranscription }) {
+            startPcmRecording(settings, chain)
             return
         }
         finishComposition()
@@ -876,6 +925,13 @@ class KeyboardService : InputMethodService() {
     private fun stopRecordingAndTranscribe() {
         if (voiceState != VoiceState.RECORDING) return
         handler.removeCallbacks(voiceTimer)
+        pcmRecorder?.let {
+            voiceState = VoiceState.TRANSCRIBING
+            voiceAttemptNote = "Finishing live transcription…"
+            refreshToolbar()
+            it.stop()
+            return
+        }
         val file = recordingFile
         val mimeType = recordingMimeType
         try { recorder?.stop() } catch (t: Throwable) { Log.e(TAG, "voice: recorder.stop failed", t) }
@@ -903,10 +959,79 @@ class KeyboardService : InputMethodService() {
             showVoiceStatus("No usable AI — add a key and a model (tap the gear)")
             return
         }
+        transcribeFile(file, mimeType, settings, chain, stamp)
+    }
+
+    private fun startPcmRecording(settings: AiSettings, chain: List<AiBackend>) {
+        finishComposition()
+        val stamp = AsyncStamp(editorSessionId, ++voiceRequestId)
+        val file = File(cacheDir, "dictation_${System.currentTimeMillis()}.wav")
+        liveRecording = chain.first().isLiveTranscription
+        livePreview = ""
+        voiceError = null
+        voiceAttemptNote = null
+        voiceAttemptFallback = false
+        try {
+            val session = if (liveRecording) GeminiLiveClient.connect(chain.first()) { text ->
+                handler.post {
+                    if (stamp.isCurrent(editorSessionId, voiceRequestId, !destroyed, editorPolicy.voice)) {
+                        livePreview = text.takeLast(72)
+                        updateVoiceStatus()
+                    }
+                }
+            } else null
+            liveSession = session
+            recordingFile = file
+            recordingStartedMs = System.currentTimeMillis()
+            voiceState = VoiceState.RECORDING
+            pcmRecorder = PcmVoiceRecorder(file, audio = { session?.sendPcm(it) }) { recorded, error ->
+                handler.post {
+                    if (!stamp.isCurrent(editorSessionId, voiceRequestId, !destroyed, editorPolicy.voice)) {
+                        session?.close()
+                        recorded?.delete()
+                    } else {
+                        pcmRecorder = null
+                        recordingFile = null
+                        handler.removeCallbacks(voiceTimer)
+                        if (error != null || recorded == null) {
+                            session?.close()
+                            liveSession = null
+                            liveRecording = false
+                            livePreview = ""
+                            voiceState = VoiceState.IDLE
+                            refreshToolbar()
+                            showVoiceStatus("Could not record the microphone")
+                        } else {
+                            voiceState = VoiceState.TRANSCRIBING
+                            refreshToolbar()
+                            transcribeFile(recorded, "audio/wav", settings, chain, stamp, session)
+                        }
+                    }
+                }
+            }.also { it.start() }
+            refreshToolbar()
+            handler.post(voiceTimer)
+        } catch (_: Exception) {
+            liveSession?.close()
+            liveSession = null
+            liveRecording = false
+            recordingFile = null
+            file.delete()
+            voiceState = VoiceState.IDLE
+            refreshToolbar()
+            showVoiceStatus("Could not start live transcription")
+        }
+    }
+
+    private fun transcribeFile(
+        file: File, mimeType: String, settings: AiSettings, chain: List<AiBackend>,
+        stamp: AsyncStamp, streamed: GeminiLiveClient.Session? = null,
+    ) {
         val context = applicationContext
         Thread {
             // Bail out before reading anything if this request is already stale.
             if (!stamp.isCurrent(editorSessionId, voiceRequestId, !destroyed, true)) {
+                streamed?.close()
                 file.delete()
                 return@Thread
             }
@@ -919,12 +1044,17 @@ class KeyboardService : InputMethodService() {
             }
             file.delete()
             if (audio == null) {
+                streamed?.close()
                 postVoiceResult(stamp, settings, "Could not read the recording")
                 return@Thread
             }
             val audioB64: String = audio
             // Skip sending if cancellation has been observed before this check.
-            if (!stamp.isCurrent(editorSessionId, voiceRequestId, !destroyed, true)) return@Thread
+            if (!stamp.isCurrent(editorSessionId, voiceRequestId, !destroyed, true)) {
+                streamed?.close()
+                return@Thread
+            }
+            var streamedAttempt = streamed
             val result = AiFailover.run(
                 planned = chain,
                 attemptsPerBackend = settings.attemptsPerBackend,
@@ -937,7 +1067,14 @@ class KeyboardService : InputMethodService() {
             ) { backend ->
                 val startedAt = System.currentTimeMillis()
                 try {
-                    val text = AiClient.complete(backend, TRANSCRIBE_PROMPT, audioB64, mimeType)
+                    val firstStream = streamedAttempt
+                    streamedAttempt = null
+                    val text = if (firstStream != null) firstStream.use {
+                        it.finishAudio()
+                        it.awaitTranscript()
+                    } else AiClient.complete(backend, TRANSCRIBE_PROMPT, audioB64, mimeType) {
+                        !stamp.isCurrent(editorSessionId, voiceRequestId, !destroyed, true)
+                    }
                     AiOutcome.Success(text, System.currentTimeMillis() - startedAt)
                 } catch (t: Throwable) {
                     if (!stamp.isCurrent(editorSessionId, voiceRequestId, !destroyed, true)) {
@@ -954,6 +1091,7 @@ class KeyboardService : InputMethodService() {
                     }
                 }
             }
+            streamed?.close()
             // Health is recorded even if the user walked off mid-chain, so the
             // next message starts from the AI that actually works.
             val updated = try {
@@ -1002,6 +1140,9 @@ class KeyboardService : InputMethodService() {
             aiSettings = settings
             aiReadyCount = AiFailover.ready(settings, System.currentTimeMillis(), true).size
             voiceState = VoiceState.IDLE
+            liveSession = null
+            liveRecording = false
+            livePreview = ""
             voiceAttemptNote = null
             voiceAttemptFallback = false
             if (commit != null) {
@@ -1048,6 +1189,12 @@ class KeyboardService : InputMethodService() {
         // A request already sent over the network may still finish, but its
         // result is ignored after cancellation or an editor change.
         voiceRequestId++
+        pcmRecorder?.cancel()
+        pcmRecorder = null
+        liveSession?.close()
+        liveSession = null
+        liveRecording = false
+        livePreview = ""
         handler.removeCallbacks(voiceTimer)
         if (voiceState == VoiceState.RECORDING) {
             try { recorder?.stop() } catch (_: Throwable) { }
@@ -1088,7 +1235,9 @@ class KeyboardService : InputMethodService() {
             }
             voiceState == VoiceState.RECORDING -> {
                 val elapsed = (System.currentTimeMillis() - recordingStartedMs) / 1000
-                msg = "●  ${fmtTime(elapsed)} / 3:00"
+                msg = if (liveRecording) {
+                    if (livePreview.isBlank()) "● Live · ${fmtTime(elapsed)} / 3:00" else livePreview
+                } else "●  ${fmtTime(elapsed)} / 3:00"
                 color = p.bad
             }
             voiceState == VoiceState.TRANSCRIBING -> {
@@ -1121,6 +1270,7 @@ class KeyboardService : InputMethodService() {
             color = p.good
         }
         v.text = msg
+        v.contentDescription = if (liveRecording && livePreview.isNotEmpty()) "Live transcript: $livePreview" else msg
         v.setTextColor(color)
     }
 
@@ -1181,7 +1331,13 @@ class KeyboardService : InputMethodService() {
 
     private fun commitCharInternal(c: String) {
         val ic = currentInputConnection ?: return
-        if (composition.active) finishCompositionIfCursorMoved(ic, readSelectedText(ic))
+        // A confirmed composing range is already an editor snapshot. Avoid two
+        // synchronous Binder reads on the usual path. If a selection callback
+        // is pending, the range is displaced, or the editor cannot confirm it,
+        // retain the conservative surrounding-text verification.
+        if (composition.active && !hasVerifiedComposingRange()) {
+            finishCompositionIfCursorMoved(ic, readSelectedText(ic))
+        }
         val out = if (isShifted) c.uppercase(Locale.ROOT) else c
         val useComposition = editorPolicy.shouldCompose(effectiveLanguage)
         val wasDirectOnly = composition.directOnly
@@ -1242,7 +1398,7 @@ class KeyboardService : InputMethodService() {
         val editor = composingEditor(ic)
         // A selection takes precedence over the composing buffer. Its contents
         // are inspected only transiently and are never stored or logged.
-        val selected = readSelectedText(ic)
+        val selected = if (hasVerifiedComposingRange()) null else readSelectedText(ic)
         val hasSelection = !selected.isNullOrEmpty() ||
             (selectionStart >= 0 && selectionEnd >= 0 && selectionStart != selectionEnd)
         if (hasSelection) {
@@ -1251,7 +1407,7 @@ class KeyboardService : InputMethodService() {
             requestSuggestions()
             return
         }
-        finishCompositionIfCursorMoved(ic, selected)
+        if (!hasVerifiedComposingRange()) finishCompositionIfCursorMoved(ic, selected)
         if (composition.active && composition.backspace(editor)) {
             if (editorPolicy.suggestions) typingMode = true
             requestSuggestions()
@@ -1306,8 +1462,9 @@ class KeyboardService : InputMethodService() {
 
     private fun requestSuggestions() {
         val revision = ++suggestionRevision
-        completions = emptyList()
-        refreshToolbar()
+        val current = composition.displayed.takeIf { composition.active }
+        completions = if (current == null) emptyList() else completions.filter { it.startsWith(current, ignoreCase = true) }
+        scheduleToolbarRefresh()
         val engine = suggestionEngine ?: return
         if (!typingMode || !editorPolicy.suggestions || !composition.active) return
         val prefix = composition.displayed
@@ -1321,7 +1478,7 @@ class KeyboardService : InputMethodService() {
                     composition.active && composition.displayed == prefix && composition.language == language
                 ) {
                     completions = result
-                    refreshToolbar()
+                    scheduleToolbarRefresh()
                 }
             }
         }

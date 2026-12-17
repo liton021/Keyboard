@@ -182,4 +182,40 @@ class NativeUiTest {
             assertEquals("আমি বাংলা বলি", waitForPreviewText("আমি বাংলা বলি"))
         }
     }
+
+    @Test fun transcribeLivePreviewsThenSendsAndCancelNeverInsertsText() {
+        reset()
+        LocalLiveServer().use { server ->
+            val b = AiBackend("live", "3.5 Transcribe Live", AiKind.GEMINI,
+                "gemini-3.5-transcribe-live", "test-key", server.baseUrl)
+            repo.updateBlocking { it.copy(ai = AiSettings(listOf(b), b.id)) }
+            device.executeShellCommand("ime enable com.example.keyboard/.KeyboardService")
+            device.executeShellCommand("ime set com.example.keyboard/.KeyboardService")
+            device.wait(Until.findObject(By.desc("Typing preview")), 5_000).click()
+            pumpCompose()
+            fun tap(label: String) {
+                val node = device.wait(Until.findObject(By.desc(label)), 5_000)
+                assertNotNull("Missing $label", node)
+                node.click()
+            }
+            tap("Start voice input")
+            assertTrue(device.wait(Until.hasObject(By.descStartsWith("Live transcript:")), 15_000))
+            assertTrue(server.audioChunks.get() > 0)
+            assertEquals(0, server.ended.get())
+            assertFalse(previewNode()?.text.orEmpty().contains("আমি"))
+            screenshot("ime-live-preview")
+            tap("Send recording for transcription")
+            waitForPreviewText("আমি বাংলা বলি", 15_000)
+            assertEquals(1, server.ended.get())
+            screenshot("ime-live-sent")
+            if (device.hasObject(By.desc("Show keyboard tools"))) tap("Show keyboard tools")
+            tap("Start voice input")
+            assertTrue(device.wait(Until.hasObject(By.descStartsWith("Live transcript:")), 10_000))
+            tap("Cancel voice input")
+            assertTrue(device.wait(Until.hasObject(By.desc("Start voice input")), 5_000))
+            assertEquals("আমি বাংলা বলি", waitForPreviewText("আমি বাংলা বলি"))
+            assertEquals(1, server.ended.get())
+            compose.waitUntil(5_000) { compose.activity.cacheDir.listFiles().orEmpty().none { it.name.startsWith("dictation_") } }
+        }
+    }
 }

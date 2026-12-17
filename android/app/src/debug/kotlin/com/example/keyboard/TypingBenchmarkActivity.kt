@@ -11,10 +11,11 @@ import android.widget.EditText
 
 /** Runs in a separate process so surrounding-text requests exercise real Binder IPC. */
 class TypingBenchmarkActivity : Activity() {
+    private lateinit var editor: EditText
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val delay = intent.getLongExtra("editor_delay_ms", 0).coerceIn(0, 100)
-        setContentView(object : EditText(this) {
+        editor = object : EditText(this) {
             override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? {
                 val original = super.onCreateInputConnection(outAttrs) ?: return null
                 return object : InputConnectionWrapper(original, false) {
@@ -34,6 +35,15 @@ class TypingBenchmarkActivity : Activity() {
             hint = "Typing performance fixture"
             gravity = android.view.Gravity.TOP
             requestFocus()
-        })
+        }
+        setContentView(editor)
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) editor.post {
+            (getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
+                .showSoftInput(editor, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+        }
     }
 }

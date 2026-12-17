@@ -116,7 +116,8 @@ access them and never publish repository release assets.
 ## Voice behavior and test limits
 
 Typing/suggestions stay offline. Voice audio is uploaded to the configured
-provider when sent or when the three-minute recording limit is reached. A request
+provider when sent or when the three-minute recording limit is reached for file
+models. Live models stream microphone audio from the moment recording starts. A request
 already transmitted cannot be retracted; cancellation/editor changes prevent its
 result from being inserted. In the same editor a transcript uses the current
 cursor/selection. Avoid moving the cursor while waiting for a transcript.
@@ -132,15 +133,28 @@ default to minimal thinking, so explicitly setting it does not guarantee a
 latency improvement over those defaults. See Google's [thinking levels](https://aistudio.google.com/docs/thinking#thinking-levels).
 
 Use stable model IDs such as `gemini-3.1-flash-lite` or `gemini-3.5-flash-lite`;
-the 3.1 Flash-Lite preview has been shut down. Dedicated models such as
-`gemini-transcribe-1` and `gemini-3.5-transcribe` require a separate transcription
-request configuration and are not yet integrated. Entering one in the current
-general-purpose AI editor is not sufficient to enable it. They can be evaluated
-against Flash-Lite using the same Bengali/English recordings before choosing a
-default. See Google's [transcription guide](https://aistudio.google.com/docs/transcribe).
+the 3.1 Flash-Lite preview has been shut down.
 
-Connection testing sends a text prompt. A successful text ping does not prove
-that a model accepts audio; the Voice screen makes this distinction. Audio
+For streaming dictation, choose Gemini and enter **`gemini-3.5-transcribe-live`**
+(the editor also provides a preset), your Gemini API key, and leave Base URL
+blank. **`gemini-transcribe-live-1`** uses the same supported protocol. Mark the
+model "Ask first" to stream new recordings live. These models use WebSockets,
+mono 16 kHz PCM and verbatim text, with no thinking configuration. Interim text
+appears above the keys; **Send** inserts the final transcript, and **Cancel**
+closes the stream and discards uninserted text. Audio already streamed cannot be
+retracted. Final transcript insertion remains guarded against cancellation and
+editor changes. No existing field text is uploaded. Automatic language detection
+supports Bengali and mixed speech, subject to the provider's availability/quota.
+
+A bounded local WAV recording is retained for the current request so two tries
+per AI and fallback can replay the same audio without making you speak again.
+It is deleted after send/cancel. Other models in a chain containing a Live model
+must accept WAV audio. File-based `gemini-3.5-transcribe`/`gemini-transcribe-1`
+are separate protocols and are not integrated. See Google's
+[Live transcription guide](https://aistudio.google.com/docs/live-api/live-transcribe).
+
+Connection testing sends a text prompt for file models, or performs a WebSocket
+setup handshake for Live models. Neither check tests microphone transcription. Audio
 protocol/container support varies across OpenAI-compatible providers. The
 deterministic automated tests use mock responses and test audio, without real
 provider keys. Emulator checks do not prove physical microphone quality,

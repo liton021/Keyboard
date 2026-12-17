@@ -240,7 +240,7 @@ internal fun SettingsApp(model: SettingsViewModel, initialPage: String) {
                                     Text(if (busy.isEmpty()) "Test all connections" else "Testing…")
                                 }
                             }
-                            Hint("Connection checks test text replies. For dictation, choose an audio-capable model with a compatible endpoint.")
+                            Hint("Connection checks test text replies or a Live connection handshake. They do not test microphone transcription.")
                             val plan = AiFailover.plan(settings.ai, System.currentTimeMillis(), true)
                             Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(16.dp)) {
                                 Column(Modifier.padding(16.dp)) {
@@ -275,7 +275,7 @@ internal fun SettingsApp(model: SettingsViewModel, initialPage: String) {
                                 Hint("Repeated failures increase the wait up to an hour. A working AI is remembered for the next message.")
                                 TextButton(onClick = { model.updateAi(AiFailover::clearHealth) }) { Text("Reset AI health") }
                             }
-                            Hint("Audio is sent only when you send a recording, or when the three-minute limit is reached. Cancelled results and results from an old text field are ignored.")
+                            Hint("Live models send audio while the mic is on and show a preview above the keys. Send inserts the final text; Cancel discards it. Other models upload after Send. The recording limit is three minutes.")
                         }
                         else -> {
                             Panel {
@@ -368,7 +368,7 @@ private fun BackendPanel(
                 color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(end = 12.dp))
             Column(Modifier.weight(1f).clickable(onClick = edit)) {
                 Text(backend.displayName, style = MaterialTheme.typography.titleMedium)
-                Hint("${backend.kind.label} · ${backend.model}")
+                Hint("${if (backend.isLiveTranscription) "Gemini Live" else backend.kind.label} · ${backend.model}")
             }
             Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "Options for ${backend.displayName}") }
@@ -439,6 +439,14 @@ private fun BackendEditor(initial: AiBackend?, defaultKey: String, onDismiss: ()
                 item { OutlinedTextField(model, { model = it }, label = { Text("Model id") }, singleLine = true,
                     placeholder = { Text(if (kind == "GEMINI") AiSettings.DEFAULT_GEMINI_MODEL else "Your audio-capable model") },
                     modifier = Modifier.fillMaxWidth().testTag("model_id")) }
+                if (kind == AiKind.GEMINI.name) item {
+                    FilterChip(selected = model == "gemini-3.5-transcribe-live",
+                        onClick = { model = "gemini-3.5-transcribe-live"; audio = true },
+                        label = { Text("3.5 Transcribe Live") }, modifier = Modifier.testTag("live_model_preset"))
+                    if (model in listOf("gemini-3.5-transcribe-live", "gemini-transcribe-live-1")) {
+                        Hint("Streams audio as you speak. Preview stays above the keys until you tap Send. Cancel discards the text.")
+                    }
+                }
                 item { OutlinedTextField(name, { name = it }, label = { Text("Label (optional)") }, singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("ai_name")) }
                 item { ToggleRow("Use default API key", if (defaultKey.isBlank()) "No default key saved yet." else "Use the key saved in voice settings.", useDefault) { useDefault = it && defaultKey.isNotBlank() } }

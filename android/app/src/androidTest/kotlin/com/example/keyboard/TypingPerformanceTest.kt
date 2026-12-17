@@ -36,7 +36,7 @@ class TypingPerformanceTest {
                 val editor = device.wait(Until.findObject(By.desc("Benchmark editor")), 5_000)
                 assertNotNull(editor)
                 editor.click()
-                assertTrue(device.wait(Until.hasObject(By.desc("Space, ${if (language == "bn") "বাংলা" else "English"}")), 5_000))
+                assertTrue("IME did not open for $language/$delay", device.wait(Until.hasObject(By.desc("Space, ${if (language == "bn") "বাংলা" else "English"}")), 20_000))
                 device.waitForIdle()
                 val letters = "amibanglaboli".repeat(3)
                 val positions = letters.toSet().associateWith { letter ->

@@ -144,6 +144,11 @@ internal data class AiBackend(
     val resolvedBaseUrl: String
         get() = baseUrl.trim().ifBlank { kind.defaultBaseUrl }.trimEnd('/')
 
+    val isLiveTranscription: Boolean
+        get() = kind == AiKind.GEMINI && model in setOf(
+            "gemini-3.5-transcribe-live", "gemini-transcribe-live-1",
+        )
+
     /** One line of what went wrong last, for the settings screens. */
     val healthLine: String
         get() = when {

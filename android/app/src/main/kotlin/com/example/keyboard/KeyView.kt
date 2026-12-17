@@ -19,9 +19,7 @@ import android.widget.TextView
 class KeyView(context: Context) : FrameLayout(context) {
 
     private companion object {
-        const val PRESS_SCALE = 0.955f
         const val PRESS_DIVE_DP = 1f
-        const val PRESS_MS = 90L
     }
 
     /** normal color to pressed color (use 0-alpha normal for flat/toolbar keys) */
@@ -62,6 +60,7 @@ class KeyView(context: Context) : FrameLayout(context) {
     /** Mirrors the framework's press state; kept locally so this file compiles
      *  both against the SDK and against the JVM test stubs. */
     private var pressed = false
+    var onPress: (() -> Unit)? = null
 
     /** highlighted state (shift on, symbol-shift on, recording, return) */
     var active: Boolean = false
@@ -115,14 +114,13 @@ class KeyView(context: Context) : FrameLayout(context) {
     }
 
     /**
-     * The press is not just a colour swap: the key dips 1dp and shrinks a hair,
-     * which is most of what makes a soft keyboard feel like it has keys at all.
+     * Apply feedback on touch-down without scheduling an animation for every
+     * press/release. Fast taps should not leave several keys still animating.
      */
     override fun setPressed(pressed: Boolean) {
+        if (pressed && !this.pressed) onPress?.invoke()
         super.setPressed(pressed)
         this.pressed = pressed
-        val scale = if (pressed) PRESS_SCALE else 1f
-        animate().scaleX(scale).scaleY(scale).setDuration(PRESS_MS).start()
         translationY = if (pressed) PRESS_DIVE_DP * resources.displayMetrics.density else 0f
         elevation = if (pressed) 0f else keyElevation
     }

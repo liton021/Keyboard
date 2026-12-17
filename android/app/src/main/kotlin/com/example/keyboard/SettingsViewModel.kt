@@ -78,7 +78,7 @@ internal class SettingsViewModel(application: Application) : AndroidViewModel(ap
         latest.copy(backends = latest.backends.map { if (it.id == id) it.copy(enabled = !it.enabled) else it })
     }
 
-    /** Connection checks explicitly test text, not microphone/audio support. */
+    /** A text ping or Live setup handshake, never a microphone transcription. */
     fun test(ids: Set<String>? = null) {
         if (_busy.value.isNotEmpty()) return
         viewModelScope.launch {
@@ -116,7 +116,7 @@ internal class SettingsViewModel(application: Application) : AndroidViewModel(ap
                     }
                     _busy.value = _busy.value - backend.id
                 }
-                _message.value = lines.joinToString("\n") + "\nConnection checks test text replies. Audio support depends on the model."
+                _message.value = lines.joinToString("\n") + "\nText reply or Live handshake only; microphone transcription was not tested."
             } catch (_: Exception) {
                 _message.value = "Could not finish testing. Please try again."
             } finally {
