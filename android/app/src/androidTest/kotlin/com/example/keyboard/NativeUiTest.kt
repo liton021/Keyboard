@@ -242,9 +242,12 @@ class NativeUiTest {
             // A file winner/priority must never shadow Live, even after its limit.
             repo.updateBlocking { it.copy(ai = it.ai.copy(preferredId = files.first().id)) }
             compose.onNodeWithTag("nav_home").performClick()
+            compose.onNodeWithTag("settings_list").performScrollToNode(hasTestTag("typing_panel"))
             device.executeShellCommand("ime enable com.example.keyboard/.KeyboardService")
             device.executeShellCommand("ime set com.example.keyboard/.KeyboardService")
-            device.wait(Until.findObject(By.desc("Typing preview")), 5_000).click()
+            val editor = device.wait(Until.findObject(By.desc("Typing preview")), 5_000)
+            assertNotNull("Home typing preview did not return", editor)
+            editor.click()
             pumpCompose()
             fun tap(label: String) {
                 val node = device.wait(Until.findObject(By.desc(label)), 5_000)

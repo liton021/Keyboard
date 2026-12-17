@@ -51,6 +51,7 @@ run_tests com.example.keyboard.UpgradeSmokeTest "$EVIDENCE/upgrade-api-${API_LEV
 run_tests com.example.keyboard.NativeMigrationTest,com.example.keyboard.NativeUiTest,com.example.keyboard.TypingPerformanceTest "$EVIDENCE/instrumentation-api-${API_LEVEL}.txt"
 if [ "$API_LEVEL" -ge 30 ]; then
   adb shell cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.gestural
+  sleep 3
   adb shell cmd overlay list > "$EVIDENCE/navigation-overlays-api-${API_LEVEL}.txt"
   run_tests com.example.keyboard.NavigationInsetsTest "$EVIDENCE/navigation-gesture-api-${API_LEVEL}.txt"
 fi

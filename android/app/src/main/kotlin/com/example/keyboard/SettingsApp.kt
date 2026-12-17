@@ -179,7 +179,7 @@ internal fun SettingsApp(model: SettingsViewModel, initialPage: String) {
                                     Text("Select keyboard")
                                 }
                             }
-                            Panel(Modifier.bringIntoViewRequester(typingPanel)) {
+                            Panel(Modifier.bringIntoViewRequester(typingPanel).testTag("typing_panel")) {
                                 Text("Try typing", style = MaterialTheme.typography.titleMedium)
                                 Hint("Tap the globe on the keyboard for বাংলা. Type ami → আমি.")
                                 val foreground = MaterialTheme.colorScheme.onSurface.toArgb()

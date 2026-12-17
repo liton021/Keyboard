@@ -36,8 +36,22 @@ class TypingPerformanceTest {
                     .putExtra("editor_delay_ms", delay).putExtra("scenario", editorDescription))
                 val editor = device.wait(Until.findObject(By.desc(editorDescription)), 10_000)
                 assertNotNull(editor)
-                assertTrue("IME did not open for $language/$delay", device.wait(Until.hasObject(By.desc("Space, ${if (language == "bn") "বাংলা" else "English"}")), 20_000))
-                device.waitForIdle()
+                val spaceDescription = "Space, ${if (language == "bn") "বাংলা" else "English"}"
+                assertTrue("IME did not open for $language/$delay", device.wait(Until.hasObject(By.desc(spaceDescription)), 20_000))
+                // Wait until the IME window has finished moving into place; taking
+                // tap coordinates during its show animation loses taps on API 24.
+                var spaceBounds = device.findObject(By.desc(spaceDescription))?.visibleBounds
+                    ?: error("Missing $spaceDescription")
+                var stableSince = SystemClock.uptimeMillis()
+                while (SystemClock.uptimeMillis() - stableSince < 400) {
+                    SystemClock.sleep(100)
+                    device.waitForIdle()
+                    val next = device.findObject(By.desc(spaceDescription))?.visibleBounds ?: spaceBounds
+                    if (next != spaceBounds) {
+                        spaceBounds = next
+                        stableSince = SystemClock.uptimeMillis()
+                    }
+                }
                 val letters = "amibanglaboli".repeat(3)
                 val positions = letters.toSet().associateWith { letter ->
                     val key = device.findObject(By.desc(letter.toString()))

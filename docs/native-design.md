@@ -40,6 +40,9 @@ confirms the composing range and coalesces suggestion refreshes on a frame.
 the limits of the emulator benchmark.
 
 Gemini Transcribe Live streams microphone PCM while showing uninserted text in
-the toolbar. Send commits the completed transcript; Cancel or leaving the editor
-discards it. Connection progress and failure remain visible in the same toolbar,
-and retry/fallback replays only the audio from the current recording.
+the toolbar. The single microphone has a visible Record/Live mode choice; ✓
+finishes Live and commits the completed transcript, while Record retains Send.
+Cancel or leaving the editor discards uninserted text. Connection progress and
+failure remain visible in the same toolbar, and retry/fallback stays within the
+selected mode using only the current recording. See
+[voice mode design](voice-modes-design.md) for selection and system-button spacing.

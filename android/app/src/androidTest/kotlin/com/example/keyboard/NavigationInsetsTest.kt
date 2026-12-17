@@ -2,6 +2,7 @@ package com.example.keyboard
 
 import android.content.Intent
 import android.os.Environment
+import android.os.SystemClock
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
@@ -23,7 +24,19 @@ class NavigationInsetsTest {
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             .putExtra("scenario", "Navigation editor"))
         assertNotNull(device.wait(Until.findObject(By.desc("Space, English")), 20_000))
-        device.waitForIdle()
+        // Wait for the IME window's show animation to settle before measuring.
+        var spaceBounds = device.findObject(By.desc("Space, English"))?.visibleBounds
+            ?: error("Missing Space, English")
+        var stableSince = android.os.SystemClock.uptimeMillis()
+        while (android.os.SystemClock.uptimeMillis() - stableSince < 400) {
+            SystemClock.sleep(100)
+            device.waitForIdle()
+            val next = device.findObject(By.desc("Space, English"))?.visibleBounds ?: spaceBounds
+            if (next != spaceBounds) {
+                spaceBounds = next
+                stableSince = SystemClock.uptimeMillis()
+            }
+        }
         val density = context.resources.displayMetrics.density
         val safeBottom = device.displayHeight - (56 * density).toInt()
         for (description in listOf("Space, English", "?123", "Comma; hold for emoji")) {
