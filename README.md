@@ -34,7 +34,8 @@ build. The package and IME component stay `com.example.keyboard` and
   and stale-response guards. Password/PIN fields disable suggestions and voice.
 - Optional AI dictation: record, cancel or send, with a three-minute cap.
   One mic has a visible **Record ↔ Live** mode selector. Record uploads only
-  after Send; Live streams immediately and finishes with **✓**.
+  after Send; Live writes interim text straight into the active input field as
+  you speak and finishes with **✓**.
   Each AI gets **two tries by default** before moving to the next one. If the
   final AI fails, no transcript is inserted. A retry counts as one health strike.
 - Full AI management: add/edit/remove, label, provider/model/key/base URL,
@@ -144,8 +145,10 @@ Gemini API key, and leave Base URL blank. Tap **Use Live**, or **Enable & use
 Live** if the model is disabled. The keyboard's single mic then starts Live;
 tap **Live ↔ Record** beside it to change modes. These models use WebSockets,
 mono 16 kHz PCM and verbatim text, with no thinking configuration. Interim text
-appears above the keys; **✓** ends the stream and inserts the final transcript, and **Cancel**
-closes the stream and discards uninserted text. Audio already streamed cannot be
+is written directly into the active input field as composing text while you
+speak; **✓** ends the stream and commits the final transcript in place. **Cancel**
+closes the stream and removes this session's live text, while hiding the keyboard
+or leaving the field keeps the words already visible. Audio already streamed cannot be
 retracted. Final transcript insertion remains guarded against cancellation and
 editor changes. No existing field text is uploaded. Automatic language detection
 supports Bengali and mixed speech, subject to the provider's availability/quota.

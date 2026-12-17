@@ -39,10 +39,14 @@ confirms the composing range and coalesces suggestion refreshes on a frame.
 [Typing performance](typing-performance.md) records measured handler times and
 the limits of the emulator benchmark.
 
-Gemini Transcribe Live streams microphone PCM while showing uninserted text in
-the toolbar. The single microphone has a visible Record/Live mode choice; ✓
-finishes Live and commits the completed transcript, while Record retains Send.
-Cancel or leaving the editor discards uninserted text. Connection progress and
-failure remain visible in the same toolbar, and retry/fallback stays within the
-selected mode using only the current recording. See
+Gemini Transcribe Live streams microphone PCM and writes the in-progress text
+directly into the active editor as composing text, so speech appears in the
+input field rather than staying in the keyboard toolbar. The single microphone
+has a visible Record/Live mode choice; ✓ finishes Live and commits the completed
+transcript in place, while Record retains Send. Cancel removes this session's
+live text; hiding the keyboard or leaving the editor keeps the visible words.
+Connection progress and failure remain visible in the toolbar, and
+retry/fallback stays within the selected mode using only the current recording.
+If an editor rejects composing, the toolbar preview remains as the fallback
+until the final transcript is committed. See
 [voice mode design](voice-modes-design.md) for selection and system-button spacing.

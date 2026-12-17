@@ -114,6 +114,8 @@ class KeyboardService : InputMethodService() {
     private var liveSession: GeminiLiveClient.Session? = null
     private var livePreview = ""
     private var liveRecording = false
+    private val liveText = LiveEditorSession()
+    private var liveConnection: InputConnection? = null
     private var recordingFile: File? = null
     private var recordingMimeType = "audio/ogg"
     private var recordingStartedMs = 0L
@@ -192,7 +194,7 @@ class KeyboardService : InputMethodService() {
         editorSessionId++
         suggestionRevision++
         stopBackspaceRepeat()
-        cancelVoice()
+        cancelVoice(keepLiveText = true)
         composition.finish(currentInputConnection?.let(::composingEditor))
         suggestionExecutor.shutdownNow()
         serviceScope.cancel()
@@ -250,7 +252,7 @@ class KeyboardService : InputMethodService() {
         super.onStartInputView(info, restarting)
         Log.d(TAG, "onStartInputView inputType=${info?.inputType} restarting=$restarting")
         editorSessionId++
-        cancelVoice()
+        cancelVoice(keepLiveText = true)
         loadPrefs()
         editorPolicy = EditorPolicy.fromInputType(info?.inputType ?: 0)
         // A restart in the same editor does not necessarily call onFinishInput.
@@ -289,7 +291,7 @@ class KeyboardService : InputMethodService() {
         typingMode = false
         completions = emptyList()
         stopBackspaceRepeat()
-        cancelVoice()
+        cancelVoice(keepLiveText = true)
         super.onFinishInputView(finishingInput)
     }
 
@@ -298,7 +300,7 @@ class KeyboardService : InputMethodService() {
         suggestionRevision++
         composition.finish(currentInputConnection?.let(::composingEditor))
         stopBackspaceRepeat()
-        cancelVoice()
+        cancelVoice(keepLiveText = true)
         super.onFinishInput()
     }
 
@@ -1036,6 +1038,8 @@ class KeyboardService : InputMethodService() {
         finishComposition()
         val stamp = AsyncStamp(editorSessionId, ++voiceRequestId)
         val file = File(cacheDir, "dictation_${System.currentTimeMillis()}.wav")
+        liveText.reset()
+        liveConnection = currentInputConnection
         liveRecording = true
         livePreview = ""
         voiceError = null
@@ -1045,8 +1049,7 @@ class KeyboardService : InputMethodService() {
             val session = GeminiLiveClient.connect(chain.first()) { text ->
                 handler.post {
                     if (stamp.isCurrent(editorSessionId, voiceRequestId, !destroyed, editorPolicy.voice)) {
-                        livePreview = text.takeLast(72)
-                        updateVoiceStatus()
+                        applyLiveTranscript(text)
                     }
                 }
             }
@@ -1069,6 +1072,7 @@ class KeyboardService : InputMethodService() {
                             liveSession = null
                             liveRecording = false
                             livePreview = ""
+                            clearLiveEditor(keep = false)
                             voiceState = VoiceState.IDLE
                             refreshToolbar()
                             showVoiceStatus(if (error == null && recorded != null) "Recording was too short" else "Could not record the microphone")
@@ -1088,10 +1092,51 @@ class KeyboardService : InputMethodService() {
             liveRecording = false
             recordingFile = null
             file.delete()
+            clearLiveEditor(keep = false)
             voiceState = VoiceState.IDLE
             refreshToolbar()
             showVoiceStatus("Could not start live transcription")
         }
+    }
+
+    /** Replace the Live composing span in the editor; keep toolbar preview as fallback. */
+    private fun applyLiveTranscript(text: String) {
+        val connection = liveConnection
+        if (connection != null && liveText.supported) {
+            val applied = try {
+                connection.beginBatchEdit()
+                try { liveText.update(text, composingEditor(connection)) } finally { connection.endBatchEdit() }
+            } catch (t: Throwable) {
+                Log.w(TAG, "voice: live editor update failed", t)
+                false
+            }
+            if (applied) {
+                livePreview = ""
+                updateVoiceStatus()
+                return
+            }
+        }
+        livePreview = text.takeLast(72)
+        updateVoiceStatus()
+    }
+
+    private fun resetLiveEditor() {
+        liveText.reset()
+        liveConnection = null
+    }
+
+    /** Finish (keep visible words) or discard the current Live editor span. */
+    private fun clearLiveEditor(keep: Boolean) {
+        val connection = liveConnection
+        if (connection != null) {
+            try {
+                val editor = composingEditor(connection)
+                if (keep) liveText.keep(editor) else liveText.discard(editor)
+            } catch (t: Throwable) {
+                Log.w(TAG, "voice: live editor cleanup failed", t)
+            }
+        }
+        resetLiveEditor()
     }
 
     private fun transcribeFile(
@@ -1218,11 +1263,22 @@ class KeyboardService : InputMethodService() {
             voiceAttemptFallback = false
             if (commit != null) {
                 finishComposition()
-                currentInputConnection?.commitText(commit, 1)
+                val editor = liveConnection?.let(::composingEditor)
+                val committedLive = editor != null && liveText.commitFinal(commit, editor)
+                if (!committedLive) {
+                    if (editor != null) {
+                        // A visible interim span could not be replaced; remove it
+                        // before inserting the final text so words never duplicate.
+                        try { liveText.discard(editor) } catch (_: Throwable) { }
+                    }
+                    currentInputConnection?.commitText(commit, 1)
+                }
+                resetLiveEditor()
                 Log.d(TAG, "voice: committed ${commit.length} chars")
                 refreshToolbar()
                 if (message.isNotEmpty()) showVoiceStatus(message)
             } else {
+                clearLiveEditor(keep = false)
                 refreshToolbar()
                 showVoiceStatus(message)
             }
@@ -1256,10 +1312,11 @@ class KeyboardService : InputMethodService() {
         }
     }
 
-    private fun cancelVoice() {
+    private fun cancelVoice(keepLiveText: Boolean = false) {
         // A request already sent over the network may still finish, but its
         // result is ignored after cancellation or an editor change.
         voiceRequestId++
+        clearLiveEditor(keep = keepLiveText)
         pcmRecorder?.cancel()
         pcmRecorder = null
         liveSession?.close()
@@ -1409,6 +1466,7 @@ class KeyboardService : InputMethodService() {
     }
 
     private fun commitCharInternal(c: String) {
+        preserveLiveTextBeforeTyping()
         val ic = currentInputConnection ?: return
         // A confirmed composing range is already an editor snapshot. Avoid two
         // synchronous Binder reads on the usual path. If a selection callback
@@ -1444,6 +1502,7 @@ class KeyboardService : InputMethodService() {
     }
 
     private fun commitRaw(text: String) {
+        preserveLiveTextBeforeTyping()
         val ic = currentInputConnection ?: return
         finishComposition()
         ic.beginBatchEdit()
@@ -1451,6 +1510,13 @@ class KeyboardService : InputMethodService() {
         if (editorPolicy.suggestions) typingMode = true
         requestSuggestions()
         if (text == " ") maybeAutoCapitalize()
+    }
+
+    /** Typing while Live text is in the field stops streaming and keeps what is visible. */
+    private fun preserveLiveTextBeforeTyping() {
+        if (liveRecording && voiceState != VoiceState.IDLE) {
+            cancelVoice(keepLiveText = true)
+        }
     }
 
     private fun finishComposition() {
@@ -1473,6 +1539,7 @@ class KeyboardService : InputMethodService() {
     }
 
     private fun deleteBackward() {
+        preserveLiveTextBeforeTyping()
         val ic = currentInputConnection ?: return
         val editor = composingEditor(ic)
         // A selection takes precedence over the composing buffer. Its contents
@@ -1614,6 +1681,7 @@ class KeyboardService : InputMethodService() {
     }
 
     private fun pressEnter() {
+        preserveLiveTextBeforeTyping()
         val ic = currentInputConnection ?: return
         finishComposition()
         if (!sendDefaultEditorAction(true)) {

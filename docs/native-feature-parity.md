@@ -54,7 +54,11 @@ more width. UI checks verify aligned number/letter columns and actual input.
 Voice now has an explicit persisted Record/Live choice beside one microphone.
 Each mode filters models before applying chain limits. A disabled Live model
 has an `Enable & use Live` action, and finishing Live uses a checkmark rather
-than the recording-upload Send control. CI verifies audio reaches the mock
-WebSocket before finishing and that Record makes no request before Send.
+than the recording-upload Send control. Live transcript chunks are inserted
+directly into the active editor as composing text, replaced by the final
+transcript on ✓, removed on Cancel, and kept when the keyboard/editor closes.
+CI verifies interim text appears in the editor before finishing, audio reaches
+the mock WebSocket before ✓, Cancel restores the prior field text, Record makes
+no request before Send, and hiding the keyboard keeps the visible live words.
 The API 36 device suite also switches to gesture navigation and checks the
 reserved system IME control area in an actual screenshot.

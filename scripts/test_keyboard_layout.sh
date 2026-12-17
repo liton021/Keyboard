@@ -33,6 +33,7 @@ python3 "$ROOT/test/keyboard/verify_subtypes.py" "$ROOT/android/app/src/main/res
   "$ROOT/android/app/src/main/kotlin/com/example/keyboard/SuggestionEngine.kt" \
   "$ROOT/android/app/src/main/kotlin/com/example/keyboard/EditorPolicy.kt" \
   "$ROOT/android/app/src/main/kotlin/com/example/keyboard/ComposingSession.kt" \
+  "$ROOT/android/app/src/main/kotlin/com/example/keyboard/LiveEditorSession.kt" \
   "$ROOT/android/app/src/main/kotlin/com/example/keyboard/KeyboardUiState.kt" \
   "$ROOT/android/app/src/main/kotlin/com/example/keyboard/AsyncStamp.kt" \
   "$ROOT/android/app/src/main/kotlin/com/example/keyboard/AiBackend.kt" \

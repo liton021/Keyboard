@@ -5,6 +5,7 @@ import com.example.keyboard.ComposingSession
 import com.example.keyboard.EditorPolicy
 import com.example.keyboard.KeyboardLanguage
 import com.example.keyboard.KeyboardUiState
+import com.example.keyboard.LiveEditorSession
 import com.example.keyboard.PhoneticEngine
 import java.io.File
 
@@ -191,7 +192,55 @@ fun main(args: Array<String>) {
         check(session.type("i", KeyboardLanguage.BANGLA, editor))
         check(editor.text == "আমi" && session.directOnly && !session.active)
     }
-    test("all password variations disable suggestions, phonetic composition, and voice") {
+    test("live transcript replaces its own composing span directly in the editor") {
+        val editor = FakeEditor("Say: ")
+        val live = LiveEditorSession()
+        check(live.update("আমি", editor))
+        check(live.update("আমি বাংলা", editor))
+        check(live.update("আমি বাংলা", editor))
+        check(editor.text == "Say: আমি বাংলা" && live.composing && live.displayedText == "আমি বাংলা")
+    }
+    test("live finish replaces the interim span with final text and ends composing") {
+        val editor = FakeEditor("Say: ")
+        val live = LiveEditorSession()
+        check(live.update("আমি বাংলা", editor))
+        check(live.commitFinal("আমি বাংলা বলি", editor))
+        check(editor.text == "Say: আমি বাংলা বলি" && editor.composingStart == null && !live.composing)
+    }
+    test("live cancel removes only its own span and preserves surrounding text") {
+        val editor = FakeEditor("Hello world").apply { select(5, 5) }
+        val live = LiveEditorSession()
+        check(live.update("আমি", editor))
+        check(live.update("আমি বাংলা", editor))
+        check(editor.text == "Helloআমি বাংলা world")
+        live.discard(editor)
+        check(editor.text == "Hello world" && editor.composingStart == null && !live.composing && live.displayedText.isEmpty())
+    }
+    test("live keep finalizes visible words when the keyboard or editor closes") {
+        val editor = FakeEditor()
+        val live = LiveEditorSession()
+        check(live.update("বাংলা", editor))
+        live.keep(editor)
+        check(editor.text == "বাংলা" && editor.composingStart == null && !live.composing)
+    }
+    test("an editor rejecting composing keeps the toolbar fallback without touching text") {
+        val editor = FakeEditor("Hi").apply { supportsComposing = false }
+        val live = LiveEditorSession()
+        check(!live.update("আমি", editor))
+        check(editor.text == "Hi" && !live.supported && !live.composing)
+        check(!live.commitFinal("আমি বাংলা", editor))
+    }
+    test("a composing failure after showing interim text stays replaceable") {
+        val editor = FakeEditor()
+        val live = LiveEditorSession()
+        check(live.update("আমি", editor))
+        editor.supportsComposing = false
+        check(!live.update("আমি বাংলা", editor))
+        check(editor.text == "আমি" && live.composing)
+        check(live.commitFinal("আমি বাংলা বলি", editor))
+        check(editor.text == "আমি বাংলা বলি" && !live.composing)
+    }
+    test("password variations disable suggestions, phonetic composition, and voice") {
         val types = listOf(
             InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD,
             InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD,

@@ -226,7 +226,7 @@ internal fun SettingsApp(model: SettingsViewModel, initialPage: String) {
                                     }
                                 }
                                 Hint(if (settings.voiceMode == VoiceMode.LIVE)
-                                    "Live sends audio as you speak and previews the words above the keys. Tap ✓ to finish and insert. Cancel discards the text."
+                                    "Live writes the words directly into the input field as you speak. Tap ✓ to finish; Cancel removes the live text. Leaving the field keeps the visible words."
                                 else "Record keeps audio on your phone until you tap Send, then asks a recording model to transcribe it.")
                                 Hint("One mic on the keyboard uses this choice. Tap Record / Live beside the mic to change it.")
                             }
@@ -467,7 +467,7 @@ private fun BackendEditor(initial: AiBackend?, defaultKey: String, onDismiss: ()
                         onClick = { model = "gemini-3.5-transcribe-live"; audio = true },
                         label = { Text("3.5 Transcribe Live") }, modifier = Modifier.testTag("live_model_preset"))
                     if (model in listOf("gemini-3.5-transcribe-live", "gemini-transcribe-live-1")) {
-                        Hint("For Live mode. Streams audio as you speak; ✓ finishes and inserts. After saving, tap Use Live on this model.")
+                        Hint("For Live mode. Writes into the active input field as you speak; ✓ finishes and keeps the final text.")
                     }
                 }
                 item { OutlinedTextField(name, { name = it }, label = { Text("Label (optional)") }, singleLine = true,

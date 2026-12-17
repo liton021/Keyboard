@@ -226,7 +226,7 @@ class NativeUiTest {
         }
     }
 
-    @Test fun transcribeLivePreviewsThenSendsAndCancelNeverInsertsText() {
+    @Test fun transcribeLiveWritesIntoEditorThenFinishesCancelsAndKeepsOnHide() {
         reset()
         LocalLiveServer().use { server ->
             val b = AiBackend("live", "3.5 Transcribe Live", AiKind.GEMINI,
@@ -260,28 +260,50 @@ class NativeUiTest {
             assertTrue(device.wait(Until.hasObject(By.desc("Start live transcription")), 5_000))
             assertEquals(0, server.connections.get())
             screenshot("ime-live-ready")
+            fun waitForPreviewExactly(expected: String, timeoutMs: Long = 15_000): String {
+                val deadline = SystemClock.uptimeMillis() + timeoutMs
+                var last = ""
+                while (true) {
+                    pumpCompose()
+                    val text = try { previewNode()?.text } catch (_: StaleObjectException) { null }
+                    if (text != null) {
+                        last = text
+                        if (text == expected) return text
+                    }
+                    if (SystemClock.uptimeMillis() >= deadline) break
+                    SystemClock.sleep(100)
+                }
+                fail("Typing preview never became \"$expected\"; last text was \"$last\"")
+                throw AssertionError("unreachable")
+            }
             tap("Start live transcription")
-            assertTrue(device.wait(Until.hasObject(By.descStartsWith("Live transcript:")), 15_000))
+            assertTrue(device.wait(Until.hasObject(By.descStartsWith("● Live")), 10_000))
+            waitForPreviewExactly("আমি বাংলা")
             assertTrue(server.audioChunks.get() > 0)
             assertEquals(0, server.ended.get())
-            assertFalse(previewNode()?.text.orEmpty().contains("আমি"))
             screenshot("ime-live-preview")
             tap("Finish live transcription")
-            waitForPreviewText("আমি বাংলা বলি", 15_000)
+            waitForPreviewExactly("আমি বাংলা বলি", 15_000)
             assertEquals(1, server.ended.get())
             screenshot("ime-live-sent")
             if (device.hasObject(By.desc("Show keyboard tools"))) tap("Show keyboard tools")
+            tap("Space, English")
+            waitForPreviewExactly("আমি বাংলা বলি ")
+            if (device.hasObject(By.desc("Show keyboard tools"))) tap("Show keyboard tools")
             tap("Start live transcription")
-            assertTrue(device.wait(Until.hasObject(By.descStartsWith("Live transcript:")), 10_000))
+            assertTrue(device.wait(Until.hasObject(By.descStartsWith("● Live")), 10_000))
+            waitForPreviewExactly("আমি বাংলা বলি আমি বাংলা")
             tap("Cancel voice input")
             assertTrue(device.wait(Until.hasObject(By.desc("Start live transcription")), 5_000))
-            assertEquals("আমি বাংলা বলি", waitForPreviewText("আমি বাংলা বলি"))
+            waitForPreviewExactly("আমি বাংলা বলি ")
             assertEquals(1, server.ended.get())
+            if (device.hasObject(By.desc("Show keyboard tools"))) tap("Show keyboard tools")
             tap("Start live transcription")
-            assertTrue(device.wait(Until.hasObject(By.descStartsWith("Live transcript:")), 10_000))
-            device.pressBack() // Hiding/leaving the editor cancels the live stream.
+            assertTrue(device.wait(Until.hasObject(By.descStartsWith("● Live")), 10_000))
+            waitForPreviewExactly("আমি বাংলা বলি আমি বাংলা")
+            device.pressBack() // Hiding the keyboard keeps the visible live words and closes the stream.
             pumpCompose()
-            assertEquals("আমি বাংলা বলি", waitForPreviewText("আমি বাংলা বলি"))
+            waitForPreviewExactly("আমি বাংলা বলি আমি বাংলা")
             assertEquals(1, server.ended.get())
             compose.waitUntil(5_000) { compose.activity.cacheDir.listFiles().orEmpty().none { it.name.startsWith("dictation_") } }
         }
