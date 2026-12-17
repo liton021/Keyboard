@@ -1253,6 +1253,8 @@ class KeyboardService : InputMethodService() {
         handler.post {
             // A cancelled request or an old editor must never receive text.
             if (!stamp.isCurrent(editorSessionId, voiceRequestId, !destroyed, editorPolicy.voice)) return@post
+            // Invalidate any queued Live preview callback for this finished request.
+            voiceRequestId++
             aiSettings = settings
             aiReadyCount = AiFailover.ready(voiceMode.filter(settings), System.currentTimeMillis(), true).size
             voiceState = VoiceState.IDLE
