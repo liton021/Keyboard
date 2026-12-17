@@ -5,8 +5,9 @@ to it makes the choice visible before audio starts. Record keeps the existing
 record-then-Send workflow; Live opens the transcription WebSocket immediately
 and streams PCM while writing interim and final chunks directly into the active
 input field as composing text. A checkmark ends Live and commits the completed
-transcript in place. Cancel removes this session's live text in both modes;
-hiding the keyboard or leaving the editor keeps the words already visible.
+transcript in place. Cancel removes this session's live text; hiding the
+keyboard or leaving the editor keeps the words already visible. In Record mode,
+Cancel discards the pending recording or result without inserting text.
 Editors that reject composing fall back to the toolbar preview until final
 commit.
 

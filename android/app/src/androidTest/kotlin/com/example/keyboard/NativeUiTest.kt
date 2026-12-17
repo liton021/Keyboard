@@ -254,10 +254,19 @@ class NativeUiTest {
                 assertNotNull("Missing $label", node)
                 node.click()
             }
+            fun openLiveTools() {
+                val deadline = SystemClock.uptimeMillis() + 5_000
+                while (!device.hasObject(By.desc("Start live transcription")) && SystemClock.uptimeMillis() < deadline) {
+                    if (device.hasObject(By.desc("Show keyboard tools"))) tap("Show keyboard tools")
+                    SystemClock.sleep(50)
+                }
+                assertTrue("Live mic control did not return",
+                    device.wait(Until.hasObject(By.desc("Start live transcription")), 5_000))
+            }
             tap("Voice mode: Live; tap to switch")
             assertTrue(device.wait(Until.hasObject(By.desc("Start recording")), 5_000))
             tap("Voice mode: Record; tap to switch")
-            assertTrue(device.wait(Until.hasObject(By.desc("Start live transcription")), 5_000))
+            openLiveTools()
             assertEquals(0, server.connections.get())
             screenshot("ime-live-ready")
             fun waitForPreviewExactly(expected: String, timeoutMs: Long = 15_000): String {
@@ -286,18 +295,16 @@ class NativeUiTest {
             waitForPreviewExactly("আমি বাংলা বলি", 15_000)
             assertEquals(1, server.ended.get())
             screenshot("ime-live-sent")
-            if (device.hasObject(By.desc("Show keyboard tools"))) tap("Show keyboard tools")
             tap("Space, English")
             waitForPreviewExactly("আমি বাংলা বলি ")
-            if (device.hasObject(By.desc("Show keyboard tools"))) tap("Show keyboard tools")
+            openLiveTools()
             tap("Start live transcription")
             assertTrue(device.wait(Until.hasObject(By.descStartsWith("● Live")), 10_000))
             waitForPreviewExactly("আমি বাংলা বলি আমি বাংলা")
             tap("Cancel voice input")
-            assertTrue(device.wait(Until.hasObject(By.desc("Start live transcription")), 5_000))
             waitForPreviewExactly("আমি বাংলা বলি ")
             assertEquals(1, server.ended.get())
-            if (device.hasObject(By.desc("Show keyboard tools"))) tap("Show keyboard tools")
+            openLiveTools()
             tap("Start live transcription")
             assertTrue(device.wait(Until.hasObject(By.descStartsWith("● Live")), 10_000))
             waitForPreviewExactly("আমি বাংলা বলি আমি বাংলা")
