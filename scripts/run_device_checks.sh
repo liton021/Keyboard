@@ -32,6 +32,10 @@ trap collect EXIT
 adb shell wm size 1080x1920
 adb shell wm density 480
 adb shell settings put secure show_ime_with_hard_keyboard 1
+# The emulator's Quickstep launcher occasionally ANRs under CI load; a system
+# error dialog would cover the app and make every following UI assertion fail.
+# Test failures and crashes are still visible through assertions and logcat.
+adb shell settings put global hide_error_dialogs 1
 adb install "$RUNNER_TEMP/apks/legacy-fixture.apk"
 adb shell am start -W -n com.example.keyboard/.LegacySeedActivity
 adb shell ime enable com.example.keyboard/.KeyboardService
