@@ -1628,6 +1628,7 @@ class KeyboardService : InputMethodService() {
         if (composition.active && !hasVerifiedComposingRange()) finishCompositionIfCursorMoved(ic, readSelectedText(ic))
         if (!composition.active) syncPredictionContext(ic)
         val word = composition.displayed.takeIf { composition.active }
+        val prefixConnected = word == null && committedTail.lastOrNull()?.let { PredictionText.wordPart(it) || it.isDigit() } == true
         val canLearnWord = wordEligible && word != null
         finishComposition()
         if (autoSpace && text in listOf(",", ".", "!", "?", ";", ":", "।") && readBeforeCursor(ic, 1) == " ") {
@@ -1640,9 +1641,11 @@ class KeyboardService : InputMethodService() {
         if (!inserted) return
         lastOwnEdit = SystemClock.uptimeMillis()
         if (word != null) {
-            if (canLearnWord) learnToken(Prediction(word), false, committedTail + word)
+            val terminated = text.firstOrNull()?.let { !PredictionText.wordPart(it) && !it.isDigit() } == true
+            if (canLearnWord && terminated) learnToken(Prediction(word), false, committedTail + word)
+            else if (!terminated) resetLearningContext()
             committedTail = (committedTail + word).takeLast(CONTEXT_LIMIT)
-        }
+        } else if (prefixConnected && text.firstOrNull()?.isDigit() == true) resetLearningContext()
         committedTail = (committedTail + text).takeLast(CONTEXT_LIMIT)
         acceptedBoundary = false
         if (text.any { it in ".!?।\n\r" }) resetLearningContext()
