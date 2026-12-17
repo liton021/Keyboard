@@ -215,6 +215,12 @@ class NativeUiTest {
             assertTrue(device.wait(Until.hasObject(By.desc("Start voice input")), 5_000))
             assertEquals("আমি বাংলা বলি", waitForPreviewText("আমি বাংলা বলি"))
             assertEquals(1, server.ended.get())
+            tap("Start voice input")
+            assertTrue(device.wait(Until.hasObject(By.descStartsWith("Live transcript:")), 10_000))
+            device.pressBack() // Hiding/leaving the editor cancels the live stream.
+            pumpCompose()
+            assertEquals("আমি বাংলা বলি", waitForPreviewText("আমি বাংলা বলি"))
+            assertEquals(1, server.ended.get())
             compose.waitUntil(5_000) { compose.activity.cacheDir.listFiles().orEmpty().none { it.name.startsWith("dictation_") } }
         }
     }

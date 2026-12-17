@@ -82,5 +82,18 @@ fun main() {
         }
     }
 
+    test("touch-down feedback happens once per press transition") {
+        val key = KeyView(Context())
+        var feedback = 0
+        key.onPress = { feedback++ }
+        key.setPressed(true)
+        key.setPressed(true)
+        check(feedback == 1)
+        key.setPressed(false)
+        check(feedback == 1)
+        key.setPressed(true)
+        check(feedback == 2)
+    }
+
     println("\n$passed KeyView regression tests passed.")
 }

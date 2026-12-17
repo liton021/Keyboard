@@ -48,8 +48,7 @@ run_tests() {
   if grep -q 'FAILURES!!!\|INSTRUMENTATION_FAILED\|Process crashed' "$report"; then return 1; fi
 }
 run_tests com.example.keyboard.UpgradeSmokeTest "$EVIDENCE/upgrade-api-${API_LEVEL}.txt"
-run_tests com.example.keyboard.NativeMigrationTest,com.example.keyboard.NativeUiTest "$EVIDENCE/instrumentation-api-${API_LEVEL}.txt"
-run_tests com.example.keyboard.TypingPerformanceTest "$EVIDENCE/typing-api-${API_LEVEL}.txt"
+run_tests com.example.keyboard.NativeMigrationTest,com.example.keyboard.NativeUiTest,com.example.keyboard.TypingPerformanceTest "$EVIDENCE/instrumentation-api-${API_LEVEL}.txt"
 collect
 adb shell am force-stop com.example.keyboard
 adb shell pm clear com.example.keyboard

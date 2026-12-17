@@ -993,14 +993,15 @@ class KeyboardService : InputMethodService() {
                         pcmRecorder = null
                         recordingFile = null
                         handler.removeCallbacks(voiceTimer)
-                        if (error != null || recorded == null) {
+                        if (error != null || recorded == null || recorded.length() < 1_024) {
                             session?.close()
+                            recorded?.delete()
                             liveSession = null
                             liveRecording = false
                             livePreview = ""
                             voiceState = VoiceState.IDLE
                             refreshToolbar()
-                            showVoiceStatus("Could not record the microphone")
+                            showVoiceStatus(if (error == null && recorded != null) "Recording was too short" else "Could not record the microphone")
                         } else {
                             voiceState = VoiceState.TRANSCRIBING
                             refreshToolbar()
@@ -1236,7 +1237,12 @@ class KeyboardService : InputMethodService() {
             voiceState == VoiceState.RECORDING -> {
                 val elapsed = (System.currentTimeMillis() - recordingStartedMs) / 1000
                 msg = if (liveRecording) {
-                    if (livePreview.isBlank()) "● Live · ${fmtTime(elapsed)} / 3:00" else livePreview
+                    when {
+                        liveSession?.hasFailed == true -> "Connection lost · Send to retry"
+                        liveSession?.isReady != true -> "Connecting live · ${fmtTime(elapsed)}"
+                        livePreview.isBlank() -> "● Live · ${fmtTime(elapsed)} / 3:00"
+                        else -> livePreview
+                    }
                 } else "●  ${fmtTime(elapsed)} / 3:00"
                 color = p.bad
             }

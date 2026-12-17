@@ -74,6 +74,29 @@ class TypingPerformanceTest {
                     .put("key_handler_p50_ms", ordered[ordered.size / 2] / 1_000_000.0)
                     .put("key_handler_p95_ms", ordered[(ordered.size * 0.95).toInt().coerceAtMost(ordered.lastIndex)] / 1_000_000.0)
                     .put("key_handler_max_ms", ordered.last() / 1_000_000.0))
+                if (language == "en") {
+                    // A fast composing path must still stop composing after a
+                    // cursor move, preserve the suffix, and delete at that cursor.
+                    device.pressDPadLeft()
+                    device.waitForIdle()
+                    val a = device.findObject(By.desc("a"))
+                    assertNotNull(a)
+                    a.click()
+                    device.waitForIdle()
+                    assertEquals(letters.dropLast(1) + "a" + letters.last(),
+                        device.findObject(By.desc("Benchmark editor")).text)
+                    device.findObject(By.desc("Backspace")).click()
+                    device.waitForIdle()
+                    assertEquals(letters, device.findObject(By.desc("Benchmark editor")).text)
+
+                    // Tap the visible margin just outside a key surface. It is
+                    // still part of the intended key hit target.
+                    val edge = device.findObject(By.desc("a")).visibleBounds
+                    device.click(edge.left - 2, edge.centerY())
+                    device.waitForIdle()
+                    assertEquals(letters.dropLast(1) + "a" + letters.last(),
+                        device.findObject(By.desc("Benchmark editor")).text)
+                }
             }
         } finally {
             TypingDiagnostics.enabled = false

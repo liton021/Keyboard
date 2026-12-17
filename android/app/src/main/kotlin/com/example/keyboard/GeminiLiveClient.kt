@@ -59,6 +59,9 @@ internal object GeminiLiveClient {
         private var pendingBytes = 0
         private val socket: WebSocket
 
+        val isReady: Boolean get() = synchronized(lock) { connected && failure == null && !closed }
+        val hasFailed: Boolean get() = synchronized(lock) { failure != null }
+
         init {
             require(backend.isLiveTranscription)
             val base = backend.resolvedBaseUrl.toHttpUrl()

@@ -22,8 +22,8 @@ maps the removed Flutter settings responsibilities to native code and checks.
 | Stale voice result and cancellations | Existing `AsyncStamp`, guarded attempts | Regression tests and actual recorder/cancel test |
 | English/Bengali phonetic and suggestions | Existing native engines | 413 reference cases and actual IME input |
 
-Connection testing is labelled as a text connection check; it does not claim to
-verify audio support. A manual ping can repair health without changing a user's
+Connection testing performs a text check or a Live setup handshake; it does not
+claim to verify microphone transcription. A manual ping can repair health without changing a user's
 preferred AI. Discarding all-failed dictation still means no transcript insertion.
 
 The new native app uses one save path; no Dart/native JSON model duplication,
@@ -32,3 +32,16 @@ remains. Legacy preferences are import inputs only.
 
 The emoji button remains a placeholder. Direct Bengali layouts, next-word
 prediction and personal learning are not part of the migration.
+
+After migration, dedicated Gemini Transcribe Live support adds PCM audio
+streaming, a toolbar transcript preview, Send/Cancel, and replay through the
+existing retry/fallback chain. Both `gemini-3.5-transcribe-live` and
+`gemini-transcribe-live-1` use the documented WebSocket protocol. Tests use a
+loopback WebSocket server and emulator audio; real provider accuracy, latency,
+quota and availability require testing with the user's own API key.
+
+Typing performance evidence is produced by `TypingPerformanceTest`: rapid IME
+taps write into a separate process editor with ordinary and delayed text-query
+responses. Reports contain handler durations and surrounding-text read counts,
+never the text or keys typed. Cursor moves, backspace and key-margin taps are
+checked alongside the timing measurements.

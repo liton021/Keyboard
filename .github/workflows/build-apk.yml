@@ -138,8 +138,8 @@ jobs:
           mkdir -p "$RUNNER_TEMP/device-evidence"
           tar -czf "$RUNNER_TEMP/device-api-${API_LEVEL}.tar.gz" -C "$RUNNER_TEMP/device-evidence" .
           gh release upload "$RELEASE_TAG" "$RUNNER_TEMP/device-api-${API_LEVEL}.tar.gz" --repo "$GITHUB_REPOSITORY" --clobber
-          for png in "$RUNNER_TEMP/device-evidence/"*.png; do
-            if [ -f "$png" ]; then gh release upload "$RELEASE_TAG" "$png" --repo "$GITHUB_REPOSITORY" --clobber; fi
+          for evidence in "$RUNNER_TEMP/device-evidence/"*.png "$RUNNER_TEMP/device-evidence/"*.json; do
+            if [ -f "$evidence" ]; then gh release upload "$RELEASE_TAG" "$evidence" --repo "$GITHUB_REPOSITORY" --clobber; fi
           done
 
   verified:

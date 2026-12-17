@@ -194,5 +194,9 @@ Design notes: [native design](docs/native-design.md),
 [keyboard design lab](design/keyboard-redesign.html) remains a design reference.
 Bundled source/license details are in [THIRD_PARTY.md](THIRD_PARTY.md).
 
+Typing latency measurements and their limits are documented in
+[typing performance](docs/typing-performance.md). Per-device JSON reports are
+attached to the corresponding CI preview release.
+
 Debug IME failures with `adb logcat -s OneLitonIME`; the historical log tag is
 kept stable. Do not change the package/service names for a display-name rebrand.
