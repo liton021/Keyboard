@@ -36,7 +36,15 @@ internal class ClipboardPanel(
         setPadding(context.px(2), 0, context.px(2), context.px(2))
         contentDescription = "Clipboard cards"
     }
-    private val history = button("⏽", "Clipboard history") { toggle(); post { refresh() } }
+    private val history = Switch(context).apply {
+        showText = false
+        switchMinWidth = context.px(34)
+        thumbTintList = android.content.res.ColorStateList.valueOf(colors.keyText)
+        trackTintList = android.content.res.ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+            intArrayOf(colors.accent, colors.wideKey))
+        layoutParams = LayoutParams(context.px(40), LayoutParams.MATCH_PARENT)
+        setOnClickListener { toggle(); post { refresh() } }
+    }
     private val mode = button("✎", "Edit clipboard") { editing = !editing; selected.clear(); render() }
     private val cards = Cards()
     init {
@@ -78,7 +86,7 @@ internal class ClipboardPanel(
         }
     }
     private fun render() {
-        history.text = if (settings().clipboardHistory) "⏽" else "○"
+        history.isChecked = settings().clipboardHistory
         history.contentDescription = "Clipboard history: ${if (settings().clipboardHistory) "on" else "off"}"
         mode.text = if (editing) "✓" else "✎"
         actions.visibility = if (editing) VISIBLE else GONE
@@ -201,7 +209,7 @@ internal class EmojiPanel(
     }
     private fun render() {
         val query = if (banglaSearch) convert(rawQuery) else rawQuery
-        footer.visibility = if (searching) GONE else VISIBLE
+        footer.visibility = VISIBLE
         tabs.visibility = if (searching) GONE else VISIBLE
         title.text = if (searching) query.ifEmpty { "Search emoji…" } else if (category == "Recent") {
             if (recent.isEmpty()) "Emoji" else "Recently used"

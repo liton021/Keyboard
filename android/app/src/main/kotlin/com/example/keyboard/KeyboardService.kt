@@ -395,8 +395,9 @@ class KeyboardService : InputMethodService() {
             predictions = emptyList()
             resetLearningContext()
         } else if (!composition.active && newSelEnd != oldSelEnd && SystemClock.uptimeMillis() - lastOwnEdit > 250) {
-            syncPredictionContext(currentInputConnection)
-            requestSuggestions()
+            // A slow editor can acknowledge our own commit long after 250 ms.
+            // Keep its already rendered candidates when the actual text agrees.
+            if (syncPredictionContext(currentInputConnection)) requestSuggestions()
         }
         scheduleToolbarRefresh()
     }
@@ -1839,11 +1840,13 @@ class KeyboardService : InputMethodService() {
         learningContext.clear(); learnedEdits.clear()
     }
 
-    private fun syncPredictionContext(ic: InputConnection?) {
-        if (!editorPolicy.suggestions || ic == null) { committedTail = ""; resetLearningContext(); return }
-        val actual = readBeforeCursor(ic, CONTEXT_LIMIT) ?: run { committedTail = ""; resetLearningContext(); return }
-        if (actual != committedTail) resetLearningContext()
+    private fun syncPredictionContext(ic: InputConnection?): Boolean {
+        if (!editorPolicy.suggestions || ic == null) { committedTail = ""; resetLearningContext(); return true }
+        val actual = readBeforeCursor(ic, CONTEXT_LIMIT) ?: run { committedTail = ""; resetLearningContext(); return true }
+        val changed = actual != committedTail
+        if (changed) resetLearningContext()
         committedTail = actual
+        return changed
     }
 
     private fun learnToken(prediction: Prediction, accepted: Boolean, before: String) {

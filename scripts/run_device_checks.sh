@@ -22,6 +22,9 @@ collect() {
     for report in "$RUNNER_TEMP/device-previews/"*.json; do
       if [ -f "$report" ]; then cp "$report" "$EVIDENCE/api-${API_LEVEL}-$(basename "$report")"; fi
     done
+    for report in "$RUNNER_TEMP/device-previews/"*.xml "$RUNNER_TEMP/device-previews/"*.txt; do
+      if [ -f "$report" ]; then cp "$report" "$EVIDENCE/api-${API_LEVEL}-$(basename "$report")"; fi
+    done
   fi
   if [ ! -f "$EVIDENCE/api-${API_LEVEL}-last-screen.png" ]; then
     adb exec-out screencap -p > "$EVIDENCE/api-${API_LEVEL}-last-screen.png" || true

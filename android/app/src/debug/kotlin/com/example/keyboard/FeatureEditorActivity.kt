@@ -37,7 +37,7 @@ class FeatureEditorActivity : Activity() {
         }.apply {
             inputType = intent.getIntExtra("input_type", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE)
             imeOptions = intent.getIntExtra("ime_options", 0)
-            contentDescription = "Feature editor"; hint = "Type here"
+            contentDescription = "Feature editor"
             textSize = 20f; gravity = Gravity.TOP
             setText(intent.getStringExtra("text").orEmpty()); setSelection(text.length)
         }

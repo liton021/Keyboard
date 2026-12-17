@@ -21,7 +21,10 @@ import androidx.test.uiautomator.Until
 import java.io.File
 import org.json.JSONObject
 import org.junit.Assert.*
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TestWatcher
+import org.junit.runner.Description
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
@@ -30,6 +33,20 @@ class PersonalKeyboardTest {
     private val context get() = instrumentation.targetContext
     private val device get() = UiDevice.getInstance(instrumentation)
     private val settings get() = SettingsRepository.get(context)
+    @get:Rule val failureEvidence = object : TestWatcher() {
+        override fun failed(error: Throwable, description: Description) {
+            val folder = File(context.getExternalFilesDir(Environment.DIRECTORY_PICTURES), "previews").apply { mkdirs() }
+            device.takeScreenshot(File(folder, "failed-${description.methodName}.png"))
+            device.dumpWindowHierarchy(File(folder, "failed-${description.methodName}.xml"))
+            context.openOrCreateDatabase("personal_typing.db", Context.MODE_PRIVATE, null).use { db ->
+                val rows = mutableListOf<String>()
+                db.rawQuery("SELECT context,token,uses FROM ngrams", null).use { cursor ->
+                    while (cursor.moveToNext()) rows += "${cursor.getString(0)} -> ${cursor.getString(1)} (${cursor.getInt(2)})"
+                }
+                File(folder, "failed-${description.methodName}-learning.txt").writeText(rows.joinToString("\n"))
+            }
+        }
+    }
     private fun await(message: String, predicate: () -> Boolean) {
         val end = SystemClock.uptimeMillis() + 12_000
         while (SystemClock.uptimeMillis() < end) {
@@ -49,7 +66,7 @@ class PersonalKeyboardTest {
         device.waitForIdle()
     }
     private fun tap(description: String) {
-        val item = device.wait(Until.findObject(By.desc(description)), 8_000)
+        val item = device.wait(Until.findObject(By.desc(description).enabled(true)), 8_000)
         assertNotNull("Missing $description", item)
         item.click(); device.waitForIdle()
     }
@@ -128,7 +145,8 @@ class PersonalKeyboardTest {
         open()
         PersonalRepository.get(context).clearLearning()
         type("zuralen vopiki zuralen vopiki zuralen ")
-        assertTrue(device.wait(Until.hasObject(By.desc("Choose vopiki")), 10_000))
+        expect("zuralen vopiki zuralen vopiki zuralen ")
+        assertTrue("Learned next word missing from '${text()}'", device.wait(Until.hasObject(By.desc("Choose vopiki").enabled(true)), 10_000))
         tap("Choose vopiki")
         expect("zuralen vopiki zuralen vopiki zuralen vopiki ")
         type("zuralen ")
