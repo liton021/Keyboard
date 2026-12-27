@@ -185,13 +185,13 @@ internal class ClipboardPanel(
         override fun getItemViewType(position: Int) = if (getItem(position).clip.file != null) 1 else 0
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): CardHolder {
             val box = FrameLayout(context).apply {
-                minimumHeight = context.px(56)
                 layoutParams = RecyclerView.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
                     setMargins(context.px(3), context.px(3), context.px(3), context.px(4))
                 }
             }
             val body = LinearLayout(context).apply {
                 orientation = VERTICAL; isFocusable = true; gravity = Gravity.CENTER_VERTICAL
+                minimumHeight = context.px(56)
                 val padding = context.px(8)
                 setPadding(context.px(10), padding, if (viewType == 1) padding else context.px(46), padding)
                 foreground = pressSurface(android.graphics.Color.TRANSPARENT, colors.wideKeyPressed, context.px(10).toFloat())
@@ -216,7 +216,7 @@ internal class ClipboardPanel(
             val row = getItem(position)
             val item = row.clip
             holder.itemView.background = surface(if (row.selected) colors.wideKey else colors.key, context.px(10).toFloat()).apply {
-                if (row.selected) setStroke(context.px(1), colors.accent)
+                if (row.selected) setStroke(context.px(1), this@ClipboardPanel.colors.accent)
             }
             holder.thumbnail?.cancel()
             holder.text.text = item.text.orEmpty()

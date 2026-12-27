@@ -28,9 +28,9 @@ build. The package and IME component stay `com.example.keyboard` and
 - Bengali phonetic composition with bundled Avro rules, offline English/Bengali
   completions and context-based next-word/emoji predictions, including Roman
   Bangla. The suggestions use bundled word frequencies and can match both the
-  Roman keystrokes and their Bengali rendering. Completed words and word/emoji combinations learn locally; settings
-  can pause learning, clear it or remove a suggestion by holding it. No automatic
-  word replacement is enabled.
+  Roman keystrokes and their Bengali rendering. Completed words and word/emoji
+  combinations learn locally; settings can pause learning, clear it or remove
+  a suggestion by holding it. No automatic word replacement is enabled.
 - One toolbar row: tools, up to three candidates, or recording controls.
 - A live clipboard panel with Recent and Pinned tabs, one-tap pin/unpin, text and
   image paste, multi-selection and editing. The newest seven unpinned clips

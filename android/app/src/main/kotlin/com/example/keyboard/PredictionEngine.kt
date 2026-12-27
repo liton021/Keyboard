@@ -151,7 +151,7 @@ internal class PredictionEngine(
                     val keys = BanglaPhoneticKey.of(word)
                     when {
                         sound in keys -> -2.0
-                        keys.any { it.startsWith(sound) } -> -8.0
+                        keys.any { it.startsWith(sound) } -> -5.0
                         else -> Double.NEGATIVE_INFINITY
                     }
                 }
@@ -176,8 +176,11 @@ internal class PredictionEngine(
             for (word in corpus.completions(key)) put(word, CandidateKind.WORD, frequency(word), Layer.CORPUS)
             for (candidate in phonetic.matches(sound, 24, includeExact = true)) {
                 val word = candidate.word
-                val completionCost = (candidate.key.length - sound.length).coerceIn(0, 10) * 2.0
-                put(word, CandidateKind.WORD, frequency(word) - completionCost + if (candidate.key == sound) 18.0 else 0.0, Layer.CORPUS)
+                // An unfinished Avro syllable can look quite different from the
+                // intended spelling. Prefer near sounds over longer names/inflections.
+                val completionCost = (candidate.key.length - sound.length).coerceIn(0, 10) * 2.5
+                val soundBonus = if (candidate.key == sound) 18.0 else 6.0
+                put(word, CandidateKind.WORD, frequency(word) + soundBonus - completionCost, Layer.CORPUS)
             }
         }
         fun addCorpus(entries: List<ContextModel.Count>, base: Double) {
