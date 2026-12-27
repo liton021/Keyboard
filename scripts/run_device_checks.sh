@@ -65,9 +65,10 @@ if [ "$API_LEVEL" -ge 30 ]; then
   adb shell cmd overlay list > "$EVIDENCE/navigation-overlays-api-${API_LEVEL}.txt"
   run_tests com.example.keyboard.NavigationInsetsTest "$EVIDENCE/navigation-gesture-api-${API_LEVEL}.txt"
 fi
-collect
 if [ "$API_LEVEL" -ge 36 ]; then
+  finish_recording
   run_tests 'com.example.keyboard.ClipboardRebootTest#savePins' "$EVIDENCE/clipboard-before-reboot-api-${API_LEVEL}.txt"
+  adb logcat -d > "$EVIDENCE/logcat-before-reboot-api-${API_LEVEL}.txt"
   adb reboot
   adb wait-for-device
   for ((attempt = 0; attempt < 90; attempt++)); do
@@ -79,6 +80,7 @@ if [ "$API_LEVEL" -ge 36 ]; then
   adb shell wm dismiss-keyguard
   run_tests 'com.example.keyboard.ClipboardRebootTest#restorePins' "$EVIDENCE/clipboard-after-reboot-api-${API_LEVEL}.txt"
 fi
+collect
 adb shell am force-stop com.example.keyboard
 adb shell pm clear com.example.keyboard
 run_tests com.example.keyboard.FreshInstallSmokeTest "$EVIDENCE/fresh-install-api-${API_LEVEL}.txt"

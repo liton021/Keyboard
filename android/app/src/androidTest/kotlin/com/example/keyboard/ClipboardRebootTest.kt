@@ -31,6 +31,7 @@ class ClipboardRebootTest {
         bitmap.recycle()
         val uri = FileProvider.getUriForFile(app, "${app.packageName}.clipboard", source)
         assertTrue(repository.capture(ClipData.newUri(app.contentResolver, "Pin through reboot", uri), 1))
+        assertTrue(source.delete())
         assertTrue(repository.addText("Pinned before phone restart"))
         val clip = repository.list(1).first { it.text == "Pinned before phone restart" }
         val image = repository.list(1).first { it.file != null && repository.thumbnail(it)?.getPixel(0, 0) == Color.CYAN }
@@ -43,6 +44,7 @@ class ClipboardRebootTest {
         assertTrue(entries.any { it.pinned && it.file != null && repository.thumbnail(it)?.getPixel(0, 0) == Color.CYAN })
         SettingsRepository.get(app).updateBlocking { it.copy(language = "en", clipboardHistory = true, theme = "dark") }
         app.startActivity(Intent(app, FeatureEditorActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        assertTrue(device.wait(Until.hasObject(By.desc("Feature editor").focused(true)), 15_000))
         val clipboard = device.wait(Until.findObject(By.desc("Open clipboard")), 15_000)
         assertNotNull("Default IME did not restore after boot", clipboard)
         device.waitForIdle(); clipboard.click()
@@ -55,5 +57,8 @@ class ClipboardRebootTest {
         assertTrue(device.takeScreenshot(File(folder, "ime-clipboard-after-reboot.png")))
         text.click()
         assertTrue(device.wait(Until.hasObject(By.desc("Feature editor").text("Pinned before phone restart")), 8_000))
+        val image = device.wait(Until.findObject(By.desc("Clipboard image")), 8_000)
+        assertNotNull(image); image.click()
+        assertTrue(device.wait(Until.hasObject(By.desc("Received image").textStartsWith("Image received image/png")), 8_000))
     }
 }

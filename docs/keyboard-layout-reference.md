@@ -1,6 +1,6 @@
 # Compact keyboard layout
 
-This describes the `2026.12.17.4` implementation. Measured screenshot targets
+This describes the `2026.12.27.1` implementation. Measured screenshot targets
 and suggestion/personalization design are recorded in the
 [Bengali implementation plan](keyboard-personalization-plan.bn.md).
 
@@ -18,9 +18,9 @@ Light keyboard: panel `#E7E9EE`, letters `#FAFAFC`, function keys `#D4DCE7`,
 text `#22262D`, Jade action `#C3EADF`, pressed letters `#D7DEE8`.
 
 Android sans-serif sets key labels at 22 sp, numbers at 20 sp, and language
-labels at 14 sp. Bengali uses Android script shaping. Existing bundled Hind
-Siliguri remains the settings app typeface. Shapes and tone group the keys;
-no outlined boxes or elevated shadows compete with the text.
+labels at 14 sp. Bengali uses Android script shaping. Bundled Hind Siliguri
+is used for suggestions, clipboard controls and settings. Shapes and tone
+group the keys; outlined boxes or elevated shadows do not compete with the text.
 
 ## Layout
 
@@ -38,7 +38,8 @@ reference pixels tall; the number row is 79; letter and bottom rows are 84.
 Key surface insets are 5 pixels above and 7/9/4 below number/letter/bottom keys.
 This gives approximately 62 × 70 pixel letter surfaces and a 273 × 75 pixel
 spacebar at the reference width, subject to pixel rounding. Main key corners
-are 6 dp. Only the symbol switch and return retain capsule-shaped ends.
+are 7 dp, with 8 dp for wide function keys. Only the symbol switch and return
+retain capsule-shaped ends.
 Landscape height scaling is capped at the equivalent of a 360 dp portrait
 keyboard; columns still fill the available width.
 
@@ -71,9 +72,9 @@ presses are retained on the visible number row.
 The user's reference takes precedence over an unrelated new visual direction.
 The compact geometry follows it closely; the existing Jade action color remains
 on active controls. Clipboard and emoji panels replace the grid at the same
-height. Clipboard cards use two staggered columns and Recent/Pinned sections.
-The toolbar contains implemented actions, and empty candidate slots have no
-instructional placeholder.
+height. Clipboard cards use two columns with Recent/Pinned tabs and a pin
+control on every card. In the suggestion row, a Jade tile marks the word as
+typed. The clipboard stays within one tap, and unused slots stay blank.
 
 Timing changes are described in [typing performance](typing-performance.md).
 Builds, functional tests and light/dark/voice screenshots are produced in

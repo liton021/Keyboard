@@ -15,10 +15,12 @@ import androidx.core.view.inputmethod.InputConnectionCompat
 
 /** Separate-process synthetic editor, matching a host app's real InputConnection. */
 class FeatureEditorActivity : Activity() {
+    private lateinit var editor: EditText
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val result = TextView(this).apply { contentDescription = "Received image"; text = "No image received" }
-        val editor = object : EditText(this) {
+        editor = object : EditText(this) {
             override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? {
                 val connection = super.onCreateInputConnection(outAttrs) ?: return null
                 if (!intent.getBooleanExtra("images", true)) return connection
@@ -37,7 +39,7 @@ class FeatureEditorActivity : Activity() {
         }.apply {
             inputType = intent.getIntExtra("input_type", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE)
             imeOptions = intent.getIntExtra("ime_options", 0)
-            contentDescription = "Feature editor"
+            contentDescription = intent.getStringExtra("editor_description") ?: "Feature editor"
             textSize = 20f; gravity = Gravity.TOP
             setText(intent.getStringExtra("text").orEmpty()); setSelection(text.length)
         }
@@ -50,6 +52,14 @@ class FeatureEditorActivity : Activity() {
             addView(editor, LinearLayout.LayoutParams(-1, 0, 1f))
         })
         editor.requestFocus()
-        editor.postDelayed({ (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).showSoftInput(editor, InputMethodManager.SHOW_IMPLICIT) }, 300)
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) editor.post {
+            if (editor.hasWindowFocus()) {
+                (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).showSoftInput(editor, InputMethodManager.SHOW_IMPLICIT)
+            }
+        }
     }
 }

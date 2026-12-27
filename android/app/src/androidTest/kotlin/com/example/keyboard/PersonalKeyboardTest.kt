@@ -17,9 +17,11 @@ import androidx.emoji2.text.EmojiCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
+import androidx.test.uiautomator.BySelector
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import java.io.File
+import java.util.regex.Pattern
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Rule
@@ -57,6 +59,7 @@ class PersonalKeyboardTest {
         assertTrue(message, predicate())
     }
     private var language = "en"
+    private lateinit var editorDescription: String
     private fun open(options: Int = 0, inputType: Int = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE,
         images: Boolean = true, language: String = "en", theme: String = "dark") {
         this.language = language
@@ -64,27 +67,32 @@ class PersonalKeyboardTest {
             clipboardHistory = true, clipboardRetentionHours = 1, haptics = false) }
         device.executeShellCommand("ime enable com.example.keyboard/.KeyboardService")
         device.executeShellCommand("ime set com.example.keyboard/.KeyboardService")
+        // When replacing a focused editor on API 36, the outgoing IME can still
+        // expose its spacebar before the new editor takes control of the window.
+        editorDescription = "Feature editor ${SystemClock.elapsedRealtimeNanos()}"
         context.startActivity(Intent(context, FeatureEditorActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-            .putExtra("ime_options", options).putExtra("input_type", inputType).putExtra("images", images))
-        assertTrue(device.wait(Until.hasObject(By.desc(spaceKey())), 15_000))
+            .putExtra("ime_options", options).putExtra("input_type", inputType).putExtra("images", images)
+            .putExtra("editor_description", editorDescription))
+        assertTrue("New test editor did not take focus", device.wait(Until.hasObject(By.desc(editorDescription).focused(true)), 15_000))
+        assertTrue("IME did not open for the new editor", device.wait(Until.hasObject(By.desc(spaceKey())), 15_000))
         device.waitForIdle()
     }
-    private fun tap(description: String) {
-        val item = device.wait(Until.findObject(By.desc(description).enabled(true)), 8_000)
-        assertNotNull("Missing $description", item)
-        item.click(); device.waitForIdle()
+    private fun press(selector: BySelector, label: String, long: Boolean = false) {
+        val item = device.wait(Until.findObject(selector.enabled(true)), 8_000)
+            ?: throw AssertionError("Missing $label")
+        if (long) item.longClick() else item.click()
+        device.waitForIdle()
     }
+    private fun tap(description: String) = press(By.desc(description), description)
+    private fun openEmoji() = press(By.desc("Comma; hold for emoji"), "emoji shortcut", long = true)
     private fun type(text: String) {
         for (char in text) when (char) {
             ' ' -> tap(spaceKey())
-            else -> {
-                val key = device.findObject(By.desc(char.toString())) ?: device.findObject(By.descStartsWith("$char; hold for"))
-                assertNotNull("Missing $char", key); key.click(); device.waitForIdle()
-            }
+            else -> press(By.desc(Pattern.compile("${Pattern.quote(char.toString())}(; hold for .+)?")), char.toString())
         }
     }
     private fun spaceKey() = "Space, ${if (language == "bn") "বাংলা" else "English"}"
-    private fun text() = device.findObject(By.desc("Feature editor"))?.text.orEmpty()
+    private fun text() = device.findObject(By.desc(editorDescription))?.text.orEmpty()
     private fun expect(value: String) = await("Expected editor '$value', got '${text()}'") { text() == value }
     private fun screenshot(name: String) {
         val folder = File(context.getExternalFilesDir(Environment.DIRECTORY_PICTURES), "previews").apply { mkdirs() }
@@ -138,13 +146,13 @@ class PersonalKeyboardTest {
     @Test fun emojiPickerRecentsVariantsAndWholeSequenceBackspace() {
         open()
         PersonalRepository.get(context).clearRecents()
-        device.findObject(By.desc("Comma; hold for emoji")).longClick()
+        openEmoji()
         assertTrue(device.wait(Until.hasObject(By.desc("Emoji grid")), 8_000))
         screenshot("ime-emoji-picker")
         tap("Emoji: grinning face"); expect("😀")
         tap("Return to letters")
         tap("Backspace"); expect("")
-        device.findObject(By.desc("Comma; hold for emoji")).longClick()
+        openEmoji()
         tap("Search emoji")
         for (c in "thumbs") tap("Emoji search key $c")
         val thumb = device.wait(Until.findObject(By.desc("Emoji: thumbs up")), 5_000)
@@ -153,7 +161,7 @@ class PersonalKeyboardTest {
         expect("👍🏽")
         tap("Return to letters"); tap("Backspace"); expect("")
         await("Recent emoji were not saved") { PersonalRepository.get(context).recentEmoji().containsAll(listOf("😀", "👍🏽")) }
-        device.findObject(By.desc("Comma; hold for emoji")).longClick()
+        openEmoji()
         screenshot("ime-emoji-recent")
         tap("Return to letters")
     }
@@ -178,7 +186,7 @@ class PersonalKeyboardTest {
         tap("Choose vopiki")
         expect("zuralen vopiki zuralen vopiki zuralen vopiki ")
         type("zuralen ")
-        device.findObject(By.desc("Comma; hold for emoji")).longClick()
+        openEmoji()
         // Use search so earlier tests' recents cannot change which grid is initially visible.
         tap("Search emoji")
         for (c in "grinning") tap("Emoji search key $c")
