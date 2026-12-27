@@ -10,6 +10,7 @@ import android.os.Environment
 import android.os.PersistableBundle
 import android.os.SystemClock
 import android.text.InputType
+import android.view.KeyEvent
 import android.view.inputmethod.EditorInfo
 import androidx.core.content.FileProvider
 import androidx.emoji2.text.EmojiCompat
@@ -40,9 +41,9 @@ class PersonalKeyboardTest {
             device.dumpWindowHierarchy(File(folder, "failed-${description.methodName}.xml"))
             context.openOrCreateDatabase("personal_typing.db", Context.MODE_PRIVATE, null).use { db ->
                 val rows = mutableListOf<String>()
-                db.rawQuery("SELECT context,token,uses FROM ngrams", null).use { cursor ->
+                runCatching { db.rawQuery("SELECT context,token,uses FROM ngrams", null).use { cursor ->
                     while (cursor.moveToNext()) rows += "${cursor.getString(0)} -> ${cursor.getString(1)} (${cursor.getInt(2)})"
-                }
+                } }
                 File(folder, "failed-${description.methodName}-learning.txt").writeText(rows.joinToString("\n"))
             }
         }
@@ -55,14 +56,17 @@ class PersonalKeyboardTest {
         }
         assertTrue(message, predicate())
     }
-    private fun open(options: Int = 0, inputType: Int = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE, images: Boolean = true) {
-        settings.updateBlocking { it.copy(language = "en", theme = "dark", learnTyping = true, rememberEmoji = true,
+    private var language = "en"
+    private fun open(options: Int = 0, inputType: Int = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE,
+        images: Boolean = true, language: String = "en", theme: String = "dark") {
+        this.language = language
+        settings.updateBlocking { it.copy(language = language, theme = theme, learnTyping = true, rememberEmoji = true,
             clipboardHistory = true, clipboardRetentionHours = 1, haptics = false) }
         device.executeShellCommand("ime enable com.example.keyboard/.KeyboardService")
         device.executeShellCommand("ime set com.example.keyboard/.KeyboardService")
         context.startActivity(Intent(context, FeatureEditorActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             .putExtra("ime_options", options).putExtra("input_type", inputType).putExtra("images", images))
-        assertTrue(device.wait(Until.hasObject(By.desc("Space, English")), 15_000))
+        assertTrue(device.wait(Until.hasObject(By.desc(spaceKey())), 15_000))
         device.waitForIdle()
     }
     private fun tap(description: String) {
@@ -72,13 +76,14 @@ class PersonalKeyboardTest {
     }
     private fun type(text: String) {
         for (char in text) when (char) {
-            ' ' -> tap("Space, English")
+            ' ' -> tap(spaceKey())
             else -> {
                 val key = device.findObject(By.desc(char.toString())) ?: device.findObject(By.descStartsWith("$char; hold for"))
                 assertNotNull("Missing $char", key); key.click(); device.waitForIdle()
             }
         }
     }
+    private fun spaceKey() = "Space, ${if (language == "bn") "বাংলা" else "English"}"
     private fun text() = device.findObject(By.desc("Feature editor"))?.text.orEmpty()
     private fun expect(value: String) = await("Expected editor '$value', got '${text()}'") { text() == value }
     private fun screenshot(name: String) {
@@ -89,7 +94,6 @@ class PersonalKeyboardTest {
         (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(clip)
     }
     private fun clipboardTools() {
-        if (device.hasObject(By.desc("Show keyboard tools"))) tap("Show keyboard tools")
         tap("Open clipboard")
     }
 
@@ -118,6 +122,19 @@ class PersonalKeyboardTest {
         tap("Choose you"); expect("hello how are you ")
     }
 
+    @Test fun movingCursorOrSelectingTextKeepsOldWordAndEditsAtNewLocation() {
+        open()
+        type("hel")
+        assertTrue(device.wait(Until.hasObject(By.desc("Choose hello").enabled(true)), 8_000))
+        device.pressDPadLeft()
+        device.waitForIdle()
+        assertFalse(device.hasObject(By.desc("Choose hello").enabled(true)))
+        type("a"); expect("heal")
+        assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_A, KeyEvent.META_CTRL_ON))
+        device.waitForIdle()
+        type("b"); expect("b")
+    }
+
     @Test fun emojiPickerRecentsVariantsAndWholeSequenceBackspace() {
         open()
         PersonalRepository.get(context).clearRecents()
@@ -139,6 +156,17 @@ class PersonalKeyboardTest {
         device.findObject(By.desc("Comma; hold for emoji")).longClick()
         screenshot("ime-emoji-recent")
         tap("Return to letters")
+    }
+
+    @Test fun banglaPhoneticCandidatesAndCorpusNextWordsAreSelectable() {
+        open(language = "bn", theme = "light")
+        type("ban")
+        assertTrue("Incomplete Roman spelling should suggest বাংলা", device.wait(Until.hasObject(By.desc("Choose বাংলা").enabled(true)), 8_000))
+        screenshot("ime-bangla-phonetic-alternatives")
+        tap("Choose বাংলা"); expect("বাংলা ")
+        assertTrue("Bengali next word is missing after acceptance", device.wait(Until.hasObject(By.desc("Choose ভাষা").enabled(true)), 8_000))
+        screenshot("ime-bangla-corpus-next-word")
+        tap("Choose ভাষা"); expect("বাংলা ভাষা ")
     }
 
     @Test fun actualTypingLearnsNovelWordsAndTheirEmojiContext() {
@@ -177,13 +205,13 @@ class PersonalKeyboardTest {
         await("Second clip not captured") { clips.list(1).count { it.text != null } >= 2 }
         clipboardTools()
         screenshot("ime-clipboard-recent")
-        val card = device.wait(Until.findObject(By.desc("Clipboard: বাংলা clipboard text")), 8_000)
-        assertNotNull(card); card.longClick()
-        tap("Pin selected clips")
+        tap("Pin clip: বাংলা clipboard text")
         await("Clip was not pinned") { clips.list(1).any { it.text == "বাংলা clipboard text" && it.pinned } }
-        tap("Edit clipboard")
+        tap("Clipboard Pinned")
         tap("Clipboard: বাংলা clipboard text"); expect("বাংলা clipboard text")
         screenshot("ime-clipboard-pinned")
+        tap("Unpin clip: বাংলা clipboard text")
+        await("Unpin did not commit") { clips.list(1).any { it.text == "বাংলা clipboard text" && !it.pinned } }
         tap("Back to keyboard")
         val dir = File(context.filesDir, "clipboard/sending").apply { mkdirs() }
         val image = File(dir, "synthetic-ci-image.png")
@@ -204,7 +232,68 @@ class PersonalKeyboardTest {
         copy(ClipData.newPlainText("fixture", "history-off-fixture"))
         SystemClock.sleep(300)
         assertTrue(clips.list(1).none { it.text == "history-off-fixture" })
+        tap("Clipboard history: off")
+        await("Clipboard history did not resume") { settings.current().clipboardHistory }
+        assertTrue(device.wait(Until.hasObject(By.desc("Clipboard history: on")), 5_000))
+        copy(ClipData.newPlainText("fixture", "history-resumed-fixture"))
+        await("New copy not captured after resuming") { clips.list(1).any { it.text == "history-resumed-fixture" } }
+        assertTrue(clips.list(1).none { it.text == "history-off-fixture" })
         tap("Back to keyboard")
+    }
+
+    @Test fun sevenCopiesFromAnotherAppAreAvailableAndNewCopiesRefreshAnOpenPanel() {
+        // This normal field disables spelling hints. Clipboard still works here.
+        val input = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        open(inputType = input)
+        val clips = ClipboardRepository.get(context)
+        copy(ClipData.newPlainText("fixture", "")); clips.clear()
+        context.startActivity(Intent().setClassName("com.example.keyboard.receiver", "com.example.keyboard.receiver.ReceiveActivity")
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP).putExtra("copy_only", true))
+        val externalCopy = By.desc("Copy next fixture from external app")
+        assertTrue(device.wait(Until.hasObject(externalCopy), 8_000))
+        for (index in 1..7) {
+            device.findObject(externalCopy).click()
+            assertTrue("External copy $index not made", device.wait(Until.hasObject(By.text("Cross-app clip $index")), 2_000))
+            // Allow the Android listener to read that clip before the system slot is replaced.
+            val deadline = SystemClock.uptimeMillis() + 2_000L
+            while (clips.list(1).none { it.text == "Cross-app clip $index" } && SystemClock.uptimeMillis() < deadline) SystemClock.sleep(20)
+            assertTrue("External copy $index was not saved with the keyboard hidden", clips.list(1).any { it.text == "Cross-app clip $index" })
+        }
+        assertEquals((7 downTo 1).map { "Cross-app clip $it" }, clips.list(1).filterNot { it.pinned }.take(7).map { it.text })
+        open(inputType = input); clipboardTools()
+        assertTrue(device.wait(Until.hasObject(By.desc("Clipboard: Cross-app clip 7")), 4_000))
+        val started = SystemClock.elapsedRealtime()
+        copy(ClipData.newPlainText("fixture", "New while clipboard is open"))
+        // Don't leave/reopen the panel: its newest card should update in place.
+        assertTrue(device.wait(Until.hasObject(By.desc("Clipboard: New while clipboard is open")), 3_000))
+        val elapsed = SystemClock.elapsedRealtime() - started
+        val folder = File(context.getExternalFilesDir(Environment.DIRECTORY_PICTURES), "previews").apply { mkdirs() }
+        File(folder, "clipboard-live-refresh.json").writeText(JSONObject().put("visible_within_ms", elapsed).put("external_copies", 7).toString(2))
+        tap("Clipboard: New while clipboard is open"); expect("New while clipboard is open")
+    }
+
+    @Test fun upgradesClipboardV2InPlaceWithoutResurrectingClearedClip() {
+        val name = "clipboard-v2-${SystemClock.uptimeMillis()}.db"
+        val now = System.currentTimeMillis()
+        val previous = ClipData.newPlainText("fixture", "already cleared on old version")
+        val fingerprint = java.security.MessageDigest.getInstance("SHA-256")
+            .digest("already cleared on old version\u0000null\u0001".toByteArray()).joinToString("") { "%02x".format(it) }
+        context.openOrCreateDatabase(name, Context.MODE_PRIVATE, null).use { db ->
+            db.execSQL("CREATE TABLE clips (id INTEGER PRIMARY KEY, hash TEXT UNIQUE NOT NULL, text TEXT, file TEXT, mime TEXT NOT NULL, pinned INTEGER NOT NULL DEFAULT 0, copied_at INTEGER NOT NULL)")
+            db.execSQL("CREATE TABLE clipboard_state (id INTEGER PRIMARY KEY, fingerprint TEXT NOT NULL)")
+            db.execSQL("INSERT INTO clips VALUES (42,'seed','pinned on v2',NULL,'text/plain',1,?)", arrayOf(now))
+            db.execSQL("INSERT INTO clips VALUES (43,'seed2','recent on v2',NULL,'text/plain',0,?)", arrayOf(now))
+            db.execSQL("INSERT INTO clipboard_state VALUES (1,?)", arrayOf(fingerprint))
+            db.version = 2
+        }
+        val clips = ClipboardRepository.isolated(context, name)
+        try {
+            assertEquals(3, clips.readableDatabase.version)
+            assertTrue(clips.list(1).any { it.id == 42L && it.pinned && it.text == "pinned on v2" })
+            assertTrue(clips.list(1).any { it.id == 43L && !it.pinned && it.text == "recent on v2" })
+            assertFalse(clips.capture(previous, 1, newCopyEvent = false))
+            assertTrue(clips.capture(previous, 1, newCopyEvent = true))
+        } finally { clips.close(); context.deleteDatabase(name) }
     }
 
     @Test fun persistentPersonalDataAndPrivateFieldGuards() {
@@ -223,15 +312,19 @@ class PersonalKeyboardTest {
         repository.clearLearning(); repository.clearRecents(); repository.close(); context.deleteDatabase(name)
 
         val clipName = "clipboard-test-${SystemClock.uptimeMillis()}.db"
-        val clips = ClipboardRepository.isolated(context, clipName)
-        assertTrue(clips.addText("keep pinned")); assertTrue(clips.addText("expire recent"))
+        var clips = ClipboardRepository.isolated(context, clipName)
+        assertTrue(clips.addText("keep pinned"))
+        repeat(10) { assertTrue(clips.addText("recent $it")) }
         assertTrue(clips.pin(setOf(clips.list(1).first { it.text == "keep pinned" }.id), true))
+        clips.close()
+        clips = ClipboardRepository.isolated(context, clipName)
         clips.cleanup(1, System.currentTimeMillis() + 7_200_000)
-        assertEquals("keep pinned", clips.list(1).single().text)
+        assertEquals("keep pinned", clips.list(1).single { it.pinned }.text)
+        assertEquals((9 downTo 3).map { "recent $it" }, clips.list(1).filterNot { it.pinned }.map { it.text })
         val sensitive = ClipData.newPlainText("sensitive", "not retained").apply {
             description.extras = PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
         }
-        assertFalse(clips.capture(sensitive, 1)); assertEquals(1, clips.list(1).size)
+        assertFalse(clips.capture(sensitive, 1)); assertEquals(8, clips.list(1).size)
         val ordinary = ClipData.newPlainText("fixture", "single current clip")
         assertTrue(clips.capture(ordinary, 1))
         clips.clear()
@@ -242,12 +335,17 @@ class PersonalKeyboardTest {
 
         open(options = EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING)
         assertFalse(device.hasObject(By.desc("Open clipboard")))
+        copy(ClipData.newPlainText("fixture", "private-clipboard-fixture"))
         type("privacyfixtureword ")
         assertEquals("privacyfixtureword ", text())
         val count = context.openOrCreateDatabase("personal_typing.db", Context.MODE_PRIVATE, null).use { db ->
             db.rawQuery("SELECT COUNT(*) FROM ngrams WHERE token='privacyfixtureword'", null).use { it.moveToFirst(); it.getInt(0) }
         }
         assertEquals("Private typing must not be learned", 0, count)
+        open(inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
+        clipboardTools()
+        assertFalse(ClipboardRepository.get(context).list(1).any { it.text == "private-clipboard-fixture" })
+        tap("Back to keyboard")
     }
 
     @Test fun bundledFontCoversTheEntireOfflineEmojiCatalogue() {

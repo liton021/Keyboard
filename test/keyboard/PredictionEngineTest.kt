@@ -3,10 +3,13 @@ import com.example.keyboard.*
 import java.io.File
 
 fun main(args: Array<String>) {
-    require(args.size == 4)
+    require(args.size == 7)
     val catalog = EmojiCatalog(File(args[0]).readLines())
-    val engine = PredictionEngine(SuggestionEngine(File(args[2]).readLines(), File(args[3]).readLines()),
-        File(args[1]).readLines(), catalog)
+    val bangla = File(args[3]).readLines()
+    val engine = PredictionEngine(SuggestionEngine(File(args[2]).readLines(), bangla),
+        File(args[1]).readLines(), catalog, File(args[4]).useLines { ContextModel(it) },
+        File(args[5]).useLines { ContextModel(it) }, bangla)
+    val phonetic = PhoneticEngine(AvroGrammar.parse(File(args[6]).readText()))
     var passed = 0
     fun test(name: String, block: () -> Unit) { block(); passed++; println("PASS  $name") }
     val now = 2_000_000_000_000L
@@ -31,6 +34,8 @@ fun main(args: Array<String>) {
         check(romanNext.first() == "din" && romanNext.all { it in setOf("din", "besi", "kichu", "bhalo", "valo") }) {
             "Unhelpful Roman Bangla continuations: $romanNext"
         }
+        check(predict("tahole kal sokale ").any { it.text == "phone" })
+        check(predict("ami basay ", "pou").first().text == "pouchhe")
         check(predict("আমি ভালো ", language = KeyboardLanguage.BANGLA).any { it.text == "আছি" })
         check(predict("good night ").any { it.text == "🌙" && it.kind == CandidateKind.EMOJI })
         check(predict("").isEmpty())
@@ -46,6 +51,30 @@ fun main(args: Array<String>) {
         check(predict("", "Star", personal).first().text == "Stargaze")
         check(predict("unrelated ", personal = personal).none { it.text == "stargaze" })
         check(predict("can you ", personal = null).none { it.text == "stargaze" })
+    }
+    test("Bangla phonetic lookup resolves unfinished or alternate Roman spellings") {
+        for ((input, expected) in listOf("ban" to "বাংলা", "bhalo" to "ভালো", "shustho" to "সুস্থ", "kot" to "কত")) {
+            val display = phonetic.convert(input)
+            if (display == expected) continue
+            val suggestions = engine.predict(KeyboardLanguage.BANGLA, display, emptyList(), null, now, input)
+            check(suggestions.any { it.text == expected }) { "$input → $display: expected $expected, got $suggestions" }
+        }
+        val input = "bhal"
+        val suggestions = engine.predict(KeyboardLanguage.BANGLA, phonetic.convert(input), listOf("আমি"), null, now, input)
+        check(suggestions.any { it.text == "ভালো" }) { "Contextual Bangla completion missing: $suggestions" }
+    }
+    test("corpus covers context beyond the authored conversations without random words") {
+        for ((before, expected, language) in listOf(
+            Triple("টেবিলে এক কাপ ", "চা", KeyboardLanguage.BANGLA),
+            Triple("দয়া করে দরজা ", "বন্ধ", KeyboardLanguage.BANGLA),
+            Triple("we got there at the ", "time", KeyboardLanguage.ENGLISH),
+        )) {
+            val result = predict(before, language = language)
+            check(result.any { it.text == expected }) { "'$before' → $result, expected $expected" }
+        }
+        check(predict("xzyvpkrr ").isEmpty())
+        check(PredictionText.tokens("keep fixture123", catalog).isEmpty())
+        check(PredictionText.tokens("বাড়ি\u200d গেছি", catalog) == listOf("বাড়ি", "গেছি"))
     }
     test("word-to-emoji, two-word-to-emoji and emoji-to-emoji learn exact variants") {
         val personal = PersonalLexicon()
@@ -67,7 +96,10 @@ fun main(args: Array<String>) {
         check(personal.values().none { it.text == "password123" })
         check(PredictionText.normalize("cafe\u0301") == "café")
         check(!EditorPolicy.fromInputType(InputType.TYPE_CLASS_TEXT, 0x1000000).personalized)
+        check(!EditorPolicy.fromInputType(InputType.TYPE_CLASS_TEXT, 0x1000000).clipboard)
         check(EditorPolicy.fromInputType(InputType.TYPE_CLASS_TEXT, 0x1000000).suggestions)
+        val noSuggestions = EditorPolicy.fromInputType(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)
+        check(noSuggestions.clipboard && !noSuggestions.suggestions)
         personal.clear()
         check(personal.values().isEmpty() && personal.suppressed.isEmpty())
     }
@@ -91,7 +123,7 @@ fun main(args: Array<String>) {
             Triple("আচ্ছা অনেক দিন ", "পর", KeyboardLanguage.BANGLA),
         )
         val hits = examples.count { (context, expected, language) -> predict(context, language = language).any { it.text == expected } }
-        println("Starter top-3 continuation coverage: $hits/${examples.size} on authored held-out prompts (not a general accuracy benchmark)")
+        println("Top-3 continuation coverage: $hits/${examples.size} on targeted regression prompts")
         check(hits >= 13) { "Too few useful starter continuations: $hits/${examples.size}" }
     }
     println("\n$passed prediction/emoji suites passed.")

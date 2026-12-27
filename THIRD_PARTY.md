@@ -37,6 +37,12 @@ No keyboard input or learned personal data is included in these word lists.
 * **Starter conversations**: `assets/dictionaries/conversations.txt` is original
   project-authored data. It is a small conversational
   backoff model, not a measured population-frequency corpus or user history.
+* **Tatoeba**: `assets/dictionaries/context_{bn,en}.tsv` contains aggregate
+  word and continuation counts from a filtered [Tatoeba](https://tatoeba.org/)
+  snapshot under [CC BY 2.0 France](https://creativecommons.org/licenses/by/2.0/fr/).
+  Source exports, contributor attribution and checksums are recorded in
+  `assets/licenses/Tatoeba-CC-BY-2.0-FR.txt`. Rebuild with
+  `scripts/build_prediction_model.py <exports-directory>`.
 
 * **Hind Siliguri**: the Regular/Medium/SemiBold/Bold fonts in
   `android/app/src/main/res/font/` are distributed under the SIL Open Font

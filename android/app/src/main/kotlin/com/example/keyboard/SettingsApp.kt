@@ -333,10 +333,11 @@ internal fun SettingsApp(model: SettingsViewModel, initialPage: String) {
                             }
                             Panel {
                                 Text("Clipboard", style = MaterialTheme.typography.titleMedium)
-                                ToggleRow("Clipboard history", "Save copied text and images. Pinned clips stay until you remove them.", settings.clipboardHistory) {
+                                ToggleRow("Clipboard history", "Save copied text and images. Pinned clips stay after a restart.", settings.clipboardHistory) {
                                     value -> model.update { it.copy(clipboardHistory = value) }
                                 }
-                                Text("Keep recent clips", style = MaterialTheme.typography.titleSmall)
+                                Text("Expire older clips after", style = MaterialTheme.typography.titleSmall)
+                                Hint("The latest 7 unpinned clips stay available.")
                                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     listOf(1 to "1 hour", 24 to "24 hours", 0 to "Until removed").forEach { (hours, label) ->
                                         FilterChip(selected = settings.clipboardRetentionHours == hours,

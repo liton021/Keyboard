@@ -1,12 +1,17 @@
 package com.example.keyboard
 
 import android.Manifest
+import android.content.ClipData
 import android.content.Context
 import android.content.ClipboardManager
 import android.content.ClipDescription
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.icu.text.BreakIterator
 import android.inputmethodservice.InputMethodService
 import android.media.AudioManager
@@ -33,11 +38,13 @@ import android.widget.LinearLayout
 import android.widget.Space
 import android.widget.TextView
 import android.widget.Toast
+import androidx.core.content.res.ResourcesCompat
 import androidx.core.view.inputmethod.EditorInfoCompat
 import androidx.core.view.inputmethod.InputConnectionCompat
 import androidx.core.view.inputmethod.InputContentInfoCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.widget.TextViewCompat
 import com.example.keyboard.KeyboardLayout.EDGE_KEY_WEIGHT
 import com.example.keyboard.KeyboardLayout.LETTER_ROW1
 import com.example.keyboard.KeyboardLayout.LETTER_ROW2
@@ -57,6 +64,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -97,13 +106,11 @@ class KeyboardService : InputMethodService() {
     private var phoneticEngine: PhoneticEngine? = null
     private val composition = ComposingSession { phoneticEngine?.convert(it) ?: it }
     private val suggestionExecutor = Executors.newSingleThreadExecutor()
-    private var suggestionEngine: SuggestionEngine? = null
     private var predictionEngine: PredictionEngine? = null
     private var emojiCatalog: EmojiCatalog? = null
     private val personal by lazy { PersonalRepository.get(this) }
     private val clipboardRepository by lazy { ClipboardRepository.get(this) }
     @Volatile private var typingSettings = AppSettings()
-    @Volatile private var privacyGeneration = 0L
     private var committedTail = ""
     private var candidateSnapshot: String? = null
     private val learningContext = mutableListOf<String>()
@@ -114,7 +121,14 @@ class KeyboardService : InputMethodService() {
     private var lastOwnEdit = 0L
     private var panel = Panel.KEYS
     private var panelView: View? = null
-    private var skipCurrentClipboard = false
+    private val systemClipboard by lazy { getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager }
+    private val clipboardCopies = Channel<ClipboardCapture>(32, BufferOverflow.DROP_OLDEST)
+    private val clipboardImages = Channel<() -> Unit>(16, BufferOverflow.DROP_OLDEST)
+    @Volatile private var clipboardEpoch = 0L
+    private var clipboardBlocked = false
+    private var blockedClipTimestamp = 0L
+    private var lastClipboardObservation = 0L
+    private val reconcileClipboard = Runnable { captureClipboard() }
     private val clipboardListener = ClipboardManager.OnPrimaryClipChangedListener { captureClipboard(newCopyEvent = true) }
     @Volatile private var suggestionRevision = 0L
     @Volatile private var editorSessionId = 0L
@@ -132,6 +146,10 @@ class KeyboardService : InputMethodService() {
     private var selectionEnd = -1
     private var composingStart = -1
     private var composingEnd = -1
+    private var selectionRevision = 0L
+    private var ownComposingRevision = -1L
+    private var ownComposingAt = 0L
+    private val suggestionTypeface by lazy { ResourcesCompat.getFont(this, R.font.hind_siliguri_medium) }
 
     // Voice dictation state (BYOK, with an automatic failover chain)
     private var voiceState = VoiceState.IDLE
@@ -195,14 +213,14 @@ class KeyboardService : InputMethodService() {
         }
         loadPrefs()
         EmojiSupport.initialize(this)
-        (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).addPrimaryClipChangedListener(clipboardListener)
+        startClipboardCapture()
         serviceScope.launch {
             SettingsRepository.get(this@KeyboardService).state.collectLatest { prefs ->
                 val visualChange = themeMode != prefs.theme || keyboardLanguage.code != prefs.language
                 val personalChange = typingSettings.learnTyping != prefs.learnTyping || typingSettings.rememberEmoji != prefs.rememberEmoji
-                val clipboardChange = typingSettings.clipboardHistory != prefs.clipboardHistory || typingSettings.clipboardRetentionHours != prefs.clipboardRetentionHours
-                if (clipboardChange || personalChange) privacyGeneration++
-                typingSettings = prefs
+                val historyChanged = typingSettings.clipboardHistory != prefs.clipboardHistory
+                val clipboardChange = historyChanged || typingSettings.clipboardRetentionHours != prefs.clipboardRetentionHours
+                applyClipboardSettings(prefs)
                 if (personalChange) { learningContext.clear(); learnedEdits.clear(); requestSuggestions() }
                 hapticsEnabled = prefs.haptics
                 soundEnabled = prefs.sound
@@ -216,7 +234,10 @@ class KeyboardService : InputMethodService() {
                 aiSettings = prefs.ai
                 aiReadyCount = AiFailover.ready(voiceMode.filter(prefs.ai), System.currentTimeMillis(), true).size
                 if (visualChange) rebuild() else refreshToolbar()
-                if (clipboardChange) (panelView as? ClipboardPanel)?.refresh()
+                if (clipboardChange) {
+                    (panelView as? ClipboardPanel)?.settingsChanged()
+                    if (historyChanged && prefs.clipboardHistory && isInputViewShown) captureClipboard()
+                }
                 if (personalChange) (panelView as? EmojiPanel)?.refreshRecents()
             }
         }
@@ -226,8 +247,11 @@ class KeyboardService : InputMethodService() {
 
     override fun onDestroy() {
         destroyed = true
-        privacyGeneration++
-        (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).removePrimaryClipChangedListener(clipboardListener)
+        clipboardEpoch++
+        systemClipboard.removePrimaryClipChangedListener(clipboardListener)
+        clipboardCopies.cancel()
+        clipboardImages.cancel()
+        handler.removeCallbacks(reconcileClipboard)
         editorSessionId++
         suggestionRevision++
         stopBackspaceRepeat()
@@ -275,12 +299,16 @@ class KeyboardService : InputMethodService() {
     override fun onWindowShown() {
         super.onWindowShown()
         container?.post { refreshNavigationInsets() }
-        captureClipboard()
+        reconcileClipboardOnOpen()
+    }
+
+    override fun onWindowHidden() {
+        handler.removeCallbacks(reconcileClipboard)
+        super.onWindowHidden()
     }
 
     override fun onStartInput(info: EditorInfo?, restarting: Boolean) {
         super.onStartInput(info, restarting)
-        privacyGeneration++
         editorPolicy = EditorPolicy.fromInputType(info?.inputType ?: 0, info?.imeOptions ?: 0)
     }
 
@@ -307,13 +335,17 @@ class KeyboardService : InputMethodService() {
         candidateSnapshot = null
         panel = Panel.KEYS
         resetLearningContext()
-        committedTail = if (editorPolicy.suggestions) currentInputConnection?.let { readBeforeCursor(it, CONTEXT_LIMIT) }.orEmpty() else ""
+        committedTail = if (editorPolicy.suggestions) {
+            (if (Build.VERSION.SDK_INT >= 30) info?.getInitialTextBeforeCursor(CONTEXT_LIMIT, 0)?.toString() else null)
+                ?: currentInputConnection?.let { readBeforeCursor(it, CONTEXT_LIMIT) }.orEmpty()
+        } else ""
         autoSpace = false
         acceptedBoundary = false
         selectionStart = info?.initialSelStart ?: -1
         selectionEnd = info?.initialSelEnd ?: -1
         composingStart = -1
         composingEnd = -1
+        ownComposingRevision = -1L
         shiftMode = ShiftMode.OFF
         symbolAlt = false
         page = if (editorPolicy.numeric) Page.SYMBOLS_1 else Page.LETTERS
@@ -321,6 +353,7 @@ class KeyboardService : InputMethodService() {
             // refresh the AI chain so the toolbar status is accurate
             loadAiConfig()
             rebuild()
+            reconcileClipboardOnOpen()
         } catch (t: Throwable) {
             Log.e(TAG, "rebuild failed", t)
         }
@@ -337,7 +370,6 @@ class KeyboardService : InputMethodService() {
         // Finish the visible word before the editor connection goes away.
         composition.finish(currentInputConnection?.let(::composingEditor))
         editorSessionId++
-        privacyGeneration++
         suggestionRevision++
         typingMode = false
         predictions = emptyList()
@@ -350,7 +382,6 @@ class KeyboardService : InputMethodService() {
 
     override fun onFinishInput() {
         editorSessionId++
-        privacyGeneration++
         suggestionRevision++
         composition.finish(currentInputConnection?.let(::composingEditor))
         stopBackspaceRepeat()
@@ -370,25 +401,25 @@ class KeyboardService : InputMethodService() {
         candidatesStart: Int, candidatesEnd: Int
     ) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
+        selectionRevision++
         selectionStart = newSelStart
         selectionEnd = newSelEnd
         composingStart = candidatesStart
         composingEnd = candidatesEnd
         if (composition.active && !hasVerifiedComposingRange()) {
             val connection = currentInputConnection
-            val before = connection?.let { readBeforeCursor(it, composition.displayed.length) }
             // Callbacks can arrive late while fast typing. A reported cursor
             // outside a composing span, a selection, or different current text
             // is unsafe; an older end offset alone is not enough to discard it.
             val outsideReportedSpan = candidatesStart >= 0 && candidatesEnd >= 0 && newSelEnd != candidatesEnd
-            if (newSelStart != newSelEnd || outsideReportedSpan ||
-                KeyboardUiState.compositionDisplaced(composition.displayed, null, before)
-            ) {
+            val moved = newSelStart != newSelEnd || outsideReportedSpan
+            val before = if (moved) null else connection?.let { readBeforeCursor(it, composition.displayed.length) }
+            if (moved || KeyboardUiState.compositionDisplaced(composition.displayed, null, before)) {
                 composition.finish(connection?.let(::composingEditor))
                 suggestionRevision++
                 predictions = emptyList()
                 syncPredictionContext(connection)
-            }
+            } else if (before == composition.displayed) rememberComposingWrite()
         }
         if (!composition.active && newSelStart != newSelEnd) {
             candidateSnapshot = null
@@ -441,7 +472,7 @@ class KeyboardService : InputMethodService() {
             toolbarView = null
             val content = when (panel) {
                 Panel.CLIPBOARD -> ClipboardPanel(this, palette(), serviceScope, clipboardRepository, { typingSettings },
-                    { serviceScope.launch(Dispatchers.IO) { SettingsRepository.get(this@KeyboardService).update { it.copy(clipboardHistory = !it.clipboardHistory) } } },
+                    { enabled -> serviceScope.launch { SettingsRepository.get(this@KeyboardService).update { it.copy(clipboardHistory = enabled) } } },
                     { closePanel() }, ::pasteClipboard)
                 Panel.EMOJI -> emojiCatalog?.let { catalog -> EmojiPanel(this, palette(), serviceScope, catalog, personal,
                     { editorPolicy.personalized && typingSettings.rememberEmoji }, { phoneticEngine?.convert(it) ?: it },
@@ -556,7 +587,7 @@ class KeyboardService : InputMethodService() {
             weight = 1.8f, rowHeightDp = TOOLBAR_ROW_DP, flat = true, iconDp = 20,
             iconRes = R.drawable.ic_gear, onClick = { openAiSettings() }
         ).apply { contentDescription = "AI settings" })
-        if (editorPolicy.personalized) row.addView(makeKey(
+        if (editorPolicy.clipboard) row.addView(makeKey(
             weight = 1.8f, rowHeightDp = TOOLBAR_ROW_DP, flat = true, iconDp = 20,
             iconRes = R.drawable.ic_clipboard, onClick = { openPanel(Panel.CLIPBOARD) }
         ).apply { contentDescription = "Open clipboard" })
@@ -611,23 +642,44 @@ class KeyboardService : InputMethodService() {
 
     private fun buildSuggestionRow(row: LinearLayout) {
         row.addView(makeKey(
-            weight = 0.5f, rowHeightDp = TOOLBAR_ROW_DP, flat = true,
+            weight = 0.55f, rowHeightDp = TOOLBAR_ROW_DP, flat = true,
             label = "⋯", sp = 23f, onClick = { typingMode = false; refreshToolbar() }
         ).apply { contentDescription = "Show keyboard tools" })
-        repeat(3) { index ->
+        if (editorPolicy.clipboard) row.addView(makeKey(
+            weight = 0.55f, rowHeightDp = TOOLBAR_ROW_DP, flat = true, iconDp = 18,
+            iconRes = R.drawable.ic_clipboard, onClick = { openPanel(Panel.CLIPBOARD) }
+        ).apply { contentDescription = "Open clipboard" })
+        val colors = palette()
+        repeat(3) {
             val candidate = EmojiSupport.text(this).apply {
                 gravity = Gravity.CENTER
                 textSize = 16f
+                typeface = suggestionTypeface
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
                 setPadding(dp(4), 0, dp(4), 0)
-                setTextColor(palette().keyText)
-                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
-                setOnClickListener { onKeyFeedback(this); chooseSuggestion(index) }
+                TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(this, 12, 17, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
+                setTextColor(colors.keyText)
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
+                    setMargins(dp(1), dp(4), dp(1), dp(4))
+                }
+                var pressedTarget: CandidateTap? = null
+                setOnTouchListener { _, event ->
+                    if (event.actionMasked == MotionEvent.ACTION_DOWN) pressedTarget = tag as? CandidateTap
+                    if (event.actionMasked == MotionEvent.ACTION_CANCEL) pressedTarget = null
+                    false
+                }
+                setOnClickListener {
+                    val target = pressedTarget ?: tag as? CandidateTap
+                    pressedTarget = null
+                    if (target != null) { onKeyFeedback(this); chooseSuggestion(target) }
+                }
                 setOnLongClickListener {
-                    val value = suggestionSlots().getOrNull(index)
-                    if (value != null && editorPolicy.personalized) {
-                        suggestionExecutor.execute { runCatching { personal.forget(value.text) }; handler.post { requestSuggestions() } }
+                    val target = pressedTarget ?: tag as? CandidateTap
+                    pressedTarget = null
+                    if (target != null && target.snapshot == candidateSnapshot && target.raw == composition.raw &&
+                        target.editor == editorSessionId && editorPolicy.personalized) {
+                        suggestionExecutor.execute { runCatching { personal.forget(target.prediction.text) }; handler.post { requestSuggestions() } }
                         Toast.makeText(this@KeyboardService, "Suggestion removed", Toast.LENGTH_SHORT).show()
                     }
                     true
@@ -637,7 +689,7 @@ class KeyboardService : InputMethodService() {
             row.addView(candidate)
         }
         if (editorPolicy.voice) row.addView(makeKey(
-            weight = 0.5f, rowHeightDp = TOOLBAR_ROW_DP, flat = true, iconDp = 19,
+            weight = 0.55f, rowHeightDp = TOOLBAR_ROW_DP, flat = true, iconDp = 19,
             iconRes = R.drawable.ic_mic, onClick = { onMicPressed() }
         ).apply { contentDescription = if (voiceMode == VoiceMode.LIVE) "Start live transcription" else "Start recording" })
     }
@@ -650,14 +702,29 @@ class KeyboardService : InputMethodService() {
         if (suggestionViews.size != 3) return
         val current = composition.displayed.takeIf { composition.active }
         val slots = suggestionSlots()
-        val canChoose = candidateSnapshot != null && if (current != null) hasVerifiedComposingRange() else selectionStart == selectionEnd
+        val snapshot = candidateSnapshot
+        val canChoose = snapshot != null && selectionStart == selectionEnd
+        val colors = palette()
         for (i in suggestionViews.indices) {
-            val word = slots[i]?.text
+            val prediction = slots[i]
+            val word = prediction?.text
             val view = suggestionViews[i]
             val text = word.orEmpty()
             if (!TextUtils.equals(view.text, text)) view.text = text
             val enabled = word != null && canChoose
+            view.tag = if (enabled && prediction != null && snapshot != null) {
+                CandidateTap(prediction, snapshot, composition.raw, editorSessionId)
+            } else null
             if (view.isEnabled != enabled) view.isEnabled = enabled
+            view.isFocusable = enabled
+            val style = if (word == null) 0 else if (current != null && i == 1) 1 else 2
+            if (view.isSelected != (style == 1) || (view.background == null) != (style == 0)) {
+                view.isSelected = style == 1
+                view.setTextColor(if (style == 1) colors.onAccent else colors.keyText)
+                view.background = if (style == 0) null else RippleDrawable(ColorStateList.valueOf(colors.wideKeyPressed),
+                    GradientDrawable().apply { cornerRadius = dp(10).toFloat(); setColor(if (style == 1) colors.accent else Color.TRANSPARENT) },
+                    GradientDrawable().apply { cornerRadius = dp(10).toFloat(); setColor(Color.WHITE) })
+            }
             val alpha = if (word != null && !canChoose) 0.65f else 1f
             if (view.alpha != alpha) view.alpha = alpha
             val description = if (word != null) "Choose $word" else null
@@ -668,6 +735,14 @@ class KeyboardService : InputMethodService() {
     private fun hasVerifiedComposingRange(): Boolean = KeyboardUiState.hasVerifiedComposingRange(
         composition.displayed.takeIf { composition.active }, selectionStart, selectionEnd, composingStart, composingEnd
     )
+
+    private fun canContinueComposing(): Boolean = hasVerifiedComposingRange() ||
+        (ownComposingRevision == selectionRevision && SystemClock.uptimeMillis() - ownComposingAt <= 300L)
+
+    private fun rememberComposingWrite() {
+        ownComposingRevision = selectionRevision
+        ownComposingAt = SystemClock.uptimeMillis()
+    }
 
     private fun letterRow1(): LinearLayout =
         rowOf(*LETTER_ROW1.indices.map { i -> letterKey(LETTER_ROW1[i].toString(), NUMBERS[i].toString()) }.toTypedArray())
@@ -1583,11 +1658,9 @@ class KeyboardService : InputMethodService() {
     private fun commitCharInternal(c: String) {
         preserveLiveTextBeforeTyping()
         val ic = currentInputConnection ?: return
-        // A confirmed composing range is already an editor snapshot. Avoid two
-        // synchronous Binder reads on the usual path. If a selection callback
-        // is pending, the range is displaced, or the editor cannot confirm it,
-        // retain the conservative surrounding-text verification.
-        if (composition.active && !hasVerifiedComposingRange()) {
+        // A confirmed composing range or a recent accepted write with no
+        // intervening selection callback avoids querying the editor on every key.
+        if (composition.active && !canContinueComposing()) {
             finishCompositionIfCursorMoved(ic, readSelectedText(ic))
         }
         if (!composition.active) {
@@ -1611,6 +1684,7 @@ class KeyboardService : InputMethodService() {
         }
         if (!inserted) return
         lastOwnEdit = SystemClock.uptimeMillis()
+        if (composition.active) rememberComposingWrite()
         if (!wasDirectOnly && composition.directOnly && effectiveLanguage == KeyboardLanguage.BANGLA) {
             Toast.makeText(this, "This field does not support Bangla composition; typing in English instead.", Toast.LENGTH_LONG).show()
         }
@@ -1626,7 +1700,7 @@ class KeyboardService : InputMethodService() {
     private fun commitRaw(text: String) {
         preserveLiveTextBeforeTyping()
         val ic = currentInputConnection ?: return
-        if (composition.active && !hasVerifiedComposingRange()) finishCompositionIfCursorMoved(ic, readSelectedText(ic))
+        if (composition.active && !canContinueComposing()) finishCompositionIfCursorMoved(ic, readSelectedText(ic))
         if (!composition.active) syncPredictionContext(ic)
         val word = composition.displayed.takeIf { composition.active }
         val prefixConnected = word == null && committedTail.lastOrNull()?.let { PredictionText.wordPart(it) || it.isDigit() } == true
@@ -1666,6 +1740,7 @@ class KeyboardService : InputMethodService() {
         composition.finish(currentInputConnection?.let(::composingEditor))
         composingStart = -1
         composingEnd = -1
+        ownComposingRevision = -1L
         suggestionRevision++
         predictions = emptyList()
         candidateSnapshot = null
@@ -1703,6 +1778,7 @@ class KeyboardService : InputMethodService() {
         }
         if (!hasVerifiedComposingRange()) finishCompositionIfCursorMoved(ic, selected)
         if (composition.active && composition.backspace(editor)) {
+            if (composition.active) rememberComposingWrite()
             if (editorPolicy.suggestions) typingMode = true
             requestSuggestions()
             return
@@ -1754,10 +1830,11 @@ class KeyboardService : InputMethodService() {
                 val index = SuggestionEngine(english, bangla)
                 val catalog = EmojiCatalog(assets.open("emoji/catalog.tsv").bufferedReader(Charsets.UTF_8).use { it.readLines() })
                 val phrases = assets.open("dictionaries/conversations.txt").bufferedReader(Charsets.UTF_8).use { it.readLines() }
-                val predictor = PredictionEngine(index, phrases, catalog)
+                fun corpus(language: String) = assets.open("dictionaries/context_$language.tsv").bufferedReader(Charsets.UTF_8)
+                    .useLines { ContextModel(it) }
+                val predictor = PredictionEngine(index, phrases, catalog, corpus("en"), corpus("bn"), bangla)
                 handler.post {
                     if (!destroyed) {
-                        suggestionEngine = index
                         emojiCatalog = catalog
                         predictionEngine = predictor
                         requestSuggestions()
@@ -1772,7 +1849,14 @@ class KeyboardService : InputMethodService() {
     private fun requestSuggestions() {
         val revision = ++suggestionRevision
         val current = composition.displayed.takeIf { composition.active }
-        predictions = if (current == null) emptyList() else predictions.filter { it.text.startsWith(current, ignoreCase = true) }
+        val raw = if (composition.language == KeyboardLanguage.BANGLA) composition.raw else ""
+        val key = current?.let(PredictionText::normalize)
+        val sound = if (raw.length >= 2) BanglaPhoneticKey.roman(raw) else ""
+        predictions = if (current == null) emptyList() else predictions.filter { prediction ->
+            val word = PredictionText.normalize(prediction.text)
+            word != key && (word.startsWith(key.orEmpty()) || sound.isNotEmpty() &&
+                BanglaPhoneticKey.of(word).any { it.startsWith(sound) })
+        }
         candidateSnapshot = null
         scheduleToolbarRefresh()
         val engine = predictionEngine ?: return
@@ -1789,8 +1873,8 @@ class KeyboardService : InputMethodService() {
         val stamp = AsyncStamp(editorSessionId, revision)
         suggestionExecutor.execute {
             if (!stamp.isCurrent(editorSessionId, suggestionRevision, !destroyed, true)) return@execute
-            val result = runCatching { personal.predict(engine, language, prefix, context, personalized) }.getOrElse {
-                engine.predict(language, prefix, context, null, System.currentTimeMillis())
+            val result = runCatching { personal.predict(engine, language, prefix, context, personalized, raw) }.getOrElse {
+                engine.predict(language, prefix, context, null, System.currentTimeMillis(), raw)
             }
             handler.post {
                 if (stamp.isCurrent(editorSessionId, suggestionRevision, !destroyed, editorPolicy.suggestions) &&
@@ -1803,13 +1887,15 @@ class KeyboardService : InputMethodService() {
         }
     }
 
-    private fun chooseSuggestion(index: Int) {
-        if (!editorPolicy.suggestions || (composition.active && !hasVerifiedComposingRange())) return
-        val chosen = suggestionSlots().getOrNull(index) ?: return
+    private data class CandidateTap(val prediction: Prediction, val snapshot: String, val raw: String, val editor: Long)
+
+    private fun chooseSuggestion(target: CandidateTap) {
+        if (!editorPolicy.suggestions || target.editor != editorSessionId || target.snapshot != candidateSnapshot ||
+            target.raw != composition.raw || selectionStart != selectionEnd) return
+        val chosen = target.prediction
         val ic = currentInputConnection ?: return
-        val snapshot = candidateSnapshot ?: return
         // Never replace a stale word or a selection after cursor/editor changes.
-        if (!readSelectedText(ic).isNullOrEmpty() || readBeforeCursor(ic, snapshot.length) != snapshot) {
+        if (!readSelectedText(ic).isNullOrEmpty() || readBeforeCursor(ic, target.snapshot.length) != target.snapshot) {
             finishComposition()
             syncPredictionContext(ic)
             requestSuggestions()
@@ -1817,18 +1903,19 @@ class KeyboardService : InputMethodService() {
         }
         if (chosen.kind == CandidateKind.EMOJI) { insertEmoji(chosen.text); return }
         val leading = if (!composition.active && committedTail.lastOrNull()?.let { PredictionText.wordPart(it) } == true) " " else ""
+        val after = runCatching { ic.getTextAfterCursor(1, 0) }.getOrNull()?.firstOrNull()
+        val addSpace = after == null || (!after.isWhitespace() && after !in ",.!?;:।)]")
+        val inserted = leading + chosen.text + if (addSpace) " " else ""
         ic.beginBatchEdit()
         val accepted = try {
-            if (composition.active) composition.accept(chosen.text, composingEditor(ic)) else ic.commitText(leading + chosen.text, 1)
+            if (composition.active) composition.accept(inserted, composingEditor(ic)) else ic.commitText(inserted, 1)
         } finally { ic.endBatchEdit() }
         if (accepted) {
             lastOwnEdit = SystemClock.uptimeMillis()
             val tail = committedTail + leading + chosen.text
             learnToken(chosen, true, tail)
-            committedTail = tail.takeLast(CONTEXT_LIMIT)
-            val after = runCatching { ic.getTextAfterCursor(1, 0) }.getOrNull()
-            autoSpace = after?.firstOrNull()?.isWhitespace() != true && ic.commitText(" ", 1)
-            if (autoSpace) committedTail = (committedTail + " ").takeLast(CONTEXT_LIMIT)
+            committedTail = (committedTail + inserted).takeLast(CONTEXT_LIMIT)
+            autoSpace = addSpace
             acceptedBoundary = true
             composingStart = -1
             composingEnd = -1
@@ -1886,7 +1973,7 @@ class KeyboardService : InputMethodService() {
     }
 
     private fun openPanel(next: Panel) {
-        if (next == Panel.CLIPBOARD && !editorPolicy.personalized || editorPolicy.sensitive) return
+        if (next == Panel.CLIPBOARD && !editorPolicy.clipboard || editorPolicy.sensitive) return
         if (voiceState != VoiceState.IDLE) {
             if (liveRecording) cancelVoice(keepLiveText = true)
             else { Toast.makeText(this, "Finish or cancel voice input first.", Toast.LENGTH_SHORT).show(); return }
@@ -1894,7 +1981,7 @@ class KeyboardService : InputMethodService() {
         if (next == Panel.EMOJI && emojiCatalog == null) return
         panel = next
         rebuild()
-        if (next == Panel.CLIPBOARD) captureClipboard()
+        if (next == Panel.CLIPBOARD) reconcileClipboardOnOpen()
     }
 
     private fun closePanel() {
@@ -1908,29 +1995,71 @@ class KeyboardService : InputMethodService() {
         return super.onKeyDown(keyCode, event)
     }
 
+    private data class ClipboardCapture(val clip: ClipData, val event: Boolean, val time: Long, val epoch: Long, val generation: Long)
+
+    private fun startClipboardCapture() {
+        serviceScope.launch(Dispatchers.IO) {
+            for (copy in clipboardCopies) {
+                runCatching {
+                    clipboardRepository.capture(copy.clip, typingSettings.clipboardRetentionHours, copy.event, copy.time,
+                        queueImage = { clipboardImages.trySend(it) }) {
+                        !destroyed && copy.epoch == clipboardEpoch && copy.generation == clipboardRepository.generation &&
+                            typingSettings.clipboardHistory
+                    }
+                }.onFailure { Log.w(TAG, "Could not save clipboard item", it) }
+            }
+        }
+        serviceScope.launch(Dispatchers.IO) {
+            for (copy in clipboardImages) runCatching(copy).onFailure { Log.w(TAG, "Could not save clipboard image", it) }
+        }
+        systemClipboard.addPrimaryClipChangedListener(clipboardListener)
+    }
+
+    private fun reconcileClipboardOnOpen() {
+        captureClipboard()
+        // Some editors regain clipboard access only after the IME window settles.
+        handler.removeCallbacks(reconcileClipboard)
+        handler.postDelayed(reconcileClipboard, 120L)
+    }
+
     private fun captureClipboard(newCopyEvent: Boolean = false) {
-        if (!typingSettings.clipboardHistory || !editorPolicy.personalized || destroyed) {
-            if (newCopyEvent) skipCurrentClipboard = true
+        if (destroyed) return
+        val privateEditor = currentInputEditorInfo != null && editorPolicy.privateEditor
+        if (!typingSettings.clipboardHistory || privateEditor) {
+            if (newCopyEvent) blockCurrentClipboard()
             return
         }
-        if (!newCopyEvent && skipCurrentClipboard) return
-        if (newCopyEvent) skipCurrentClipboard = false
-        val clip = runCatching { (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).primaryClip }.getOrNull() ?: return
-        val generation = privacyGeneration
-        val clipboardGeneration = clipboardRepository.generation
-        serviceScope.launch {
-            val saved = withContext(Dispatchers.IO) { runCatching {
-                clipboardRepository.capture(clip, typingSettings.clipboardRetentionHours, newCopyEvent) {
-                    !destroyed && generation == privacyGeneration && clipboardGeneration == clipboardRepository.generation &&
-                        typingSettings.clipboardHistory && editorPolicy.personalized
-                }
-            }.getOrDefault(false) }
-            if (saved) (panelView as? ClipboardPanel)?.refresh()
+        val clip = runCatching { systemClipboard.primaryClip }.getOrNull() ?: return
+        if (clipboardBlocked) {
+            val timestamp = if (Build.VERSION.SDK_INT >= 26) clip.description.timestamp else 0L
+            if (blockedClipTimestamp > 0L && timestamp > 0L) {
+                if (timestamp <= blockedClipTimestamp) return
+            } else if (!newCopyEvent) return
+            clipboardBlocked = false
         }
+        val time = maxOf(System.currentTimeMillis(), lastClipboardObservation + 1)
+        lastClipboardObservation = time
+        val result = clipboardCopies.trySend(ClipboardCapture(ClipData(clip), newCopyEvent, time, clipboardEpoch, clipboardRepository.generation))
+        if (result.isFailure) Log.w(TAG, "Clipboard capture queue is unavailable")
+    }
+
+    private fun blockCurrentClipboard() {
+        clipboardBlocked = true
+        blockedClipTimestamp = if (Build.VERSION.SDK_INT >= 26) {
+            runCatching { systemClipboard.primaryClipDescription?.timestamp }.getOrNull()?.takeIf { it > 0L }
+                ?: System.currentTimeMillis()
+        } else 0L
+    }
+
+    private fun applyClipboardSettings(prefs: AppSettings) {
+        if (typingSettings.clipboardHistory != prefs.clipboardHistory) {
+            if (prefs.clipboardHistory) blockCurrentClipboard() else clipboardEpoch++
+        }
+        typingSettings = prefs
     }
 
     private fun pasteClipboard(entry: ClipboardEntry) {
-        if (!editorPolicy.personalized) return
+        if (!editorPolicy.clipboard) return
         val ic = currentInputConnection ?: return
         if (entry.text != null) {
             finishComposition()
@@ -1950,7 +2079,7 @@ class KeyboardService : InputMethodService() {
         val stamp = AsyncStamp(editorSessionId, ++suggestionRevision)
         serviceScope.launch {
             val uri = withContext(Dispatchers.IO) { runCatching { clipboardRepository.prepareImage(entry) }.getOrNull() } ?: return@launch
-            if (!stamp.isCurrent(editorSessionId, suggestionRevision, !destroyed, editorPolicy.personalized)) return@launch
+            if (!stamp.isCurrent(editorSessionId, suggestionRevision, !destroyed, editorPolicy.clipboard)) return@launch
             finishComposition(); resetLearningContext()
             if (Build.VERSION.SDK_INT < 25) grantUriPermission(info.packageName, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
             val flags = if (Build.VERSION.SDK_INT >= 25) InputConnectionCompat.INPUT_CONTENT_GRANT_READ_URI_PERMISSION else 0
@@ -2113,7 +2242,7 @@ class KeyboardService : InputMethodService() {
     private fun loadPrefs() {
         try {
             val prefs = SettingsRepository.get(this).current()
-            typingSettings = prefs
+            applyClipboardSettings(prefs)
             hapticsEnabled = prefs.haptics
             soundEnabled = prefs.sound
             themeMode = prefs.theme
@@ -2173,8 +2302,8 @@ class KeyboardService : InputMethodService() {
                 "transcript text — no explanations, labels, timestamps or language names. " +
                 "Keep the original language of the speech."
 
-        const val KEY_CORNER_RADIUS_DP = 6f
-        const val KEY_CORNER_RADIUS_FN_DP = 6f
+        const val KEY_CORNER_RADIUS_DP = 7f
+        const val KEY_CORNER_RADIUS_FN_DP = 8f
         const val KEY_VERTICAL_INSET_DP = 4
         const val BREATH_BAR_DP = 48
         const val NAVIGATION_GAP_DP = 8

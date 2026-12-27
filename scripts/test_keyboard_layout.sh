@@ -31,6 +31,8 @@ python3 "$ROOT/test/keyboard/verify_subtypes.py" "$ROOT/android/app/src/main/res
   "$ROOT/android/app/src/main/kotlin/com/example/keyboard/PhoneticEngine.kt" \
   "$ROOT/android/app/src/main/kotlin/com/example/keyboard/AvroGrammar.kt" \
   "$ROOT/android/app/src/main/kotlin/com/example/keyboard/SuggestionEngine.kt" \
+  "$ROOT/android/app/src/main/kotlin/com/example/keyboard/BanglaPhoneticKey.kt" \
+  "$ROOT/android/app/src/main/kotlin/com/example/keyboard/ContextModel.kt" \
   "$ROOT/android/app/src/main/kotlin/com/example/keyboard/EmojiCatalog.kt" \
   "$ROOT/android/app/src/main/kotlin/com/example/keyboard/PredictionEngine.kt" \
   "$ROOT/android/app/src/main/kotlin/com/example/keyboard/EditorPolicy.kt" \
@@ -64,5 +66,8 @@ python3 "$ROOT/test/keyboard/verify_subtypes.py" "$ROOT/android/app/src/main/res
   "$ROOT/android/app/src/main/assets/emoji/catalog.tsv" \
   "$ROOT/android/app/src/main/assets/dictionaries/conversations.txt" \
   "$ROOT/android/app/src/main/assets/dictionaries/words_en.txt" \
-  "$ROOT/android/app/src/main/assets/dictionaries/words_bn.txt"
+  "$ROOT/android/app/src/main/assets/dictionaries/words_bn.txt" \
+  "$ROOT/android/app/src/main/assets/dictionaries/context_en.tsv" \
+  "$ROOT/android/app/src/main/assets/dictionaries/context_bn.tsv" \
+  "$ROOT/android/app/src/main/assets/avro/AvroPhonetic.tsv"
 "$JAVA" -Dfile.encoding=UTF-8 -cp "$OUT/keyboard-layout-tests.jar" AiFailoverTestKt

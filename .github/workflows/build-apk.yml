@@ -77,6 +77,8 @@ jobs:
           cp test/content-receiver/build/outputs/apk/debug/content-fixture-debug.apk "$RUNNER_TEMP/native-evidence/content-fixture.apk"
           cp android/app/build/outputs/bundle/release/app-release.aab "$RUNNER_TEMP/native-evidence/lipiswar-release.aab"
           python3 scripts/verify_native_apk.py "$RUNNER_TEMP/native-evidence/lipiswar-release.apk"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$RUNNER_TEMP/native-evidence/lipiswar-release.apk" > "$RUNNER_TEMP/native-evidence/package.txt"
+          grep -q "^package: name='com.example.keyboard'" "$RUNNER_TEMP/native-evidence/package.txt"
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$RUNNER_TEMP/native-evidence/lipiswar-release.apk" > "$RUNNER_TEMP/native-evidence/signing.txt"
           gh release download build-6 --repo "$GITHUB_REPOSITORY" --pattern keyboard-universal-release.apk --dir "$RUNNER_TEMP/old-build"
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$RUNNER_TEMP/old-build/keyboard-universal-release.apk" > "$RUNNER_TEMP/old-signing.txt"

@@ -14,15 +14,17 @@ finish_recording() {
 }
 collect() {
   adb logcat -d > "$EVIDENCE/logcat-api-${API_LEVEL}.txt" || true
-  adb pull /sdcard/Android/data/com.example.keyboard/files/Pictures/previews "$RUNNER_TEMP/device-previews" || true
-  if [ -d "$RUNNER_TEMP/device-previews" ]; then
-    for image in "$RUNNER_TEMP/device-previews/"*.png; do
+  local preview_root="$RUNNER_TEMP/device-previews" previews="$RUNNER_TEMP/device-previews/previews"
+  mkdir -p "$preview_root"
+  adb pull /sdcard/Android/data/com.example.keyboard/files/Pictures/previews "$preview_root/" || true
+  if [ -d "$previews" ]; then
+    for image in "$previews/"*.png; do
       if [ -f "$image" ]; then cp "$image" "$EVIDENCE/api-${API_LEVEL}-$(basename "$image")"; fi
     done
-    for report in "$RUNNER_TEMP/device-previews/"*.json; do
+    for report in "$previews/"*.json; do
       if [ -f "$report" ]; then cp "$report" "$EVIDENCE/api-${API_LEVEL}-$(basename "$report")"; fi
     done
-    for report in "$RUNNER_TEMP/device-previews/"*.xml "$RUNNER_TEMP/device-previews/"*.txt; do
+    for report in "$previews/"*.xml "$previews/"*.txt; do
       if [ -f "$report" ]; then cp "$report" "$EVIDENCE/api-${API_LEVEL}-$(basename "$report")"; fi
     done
   fi
@@ -64,6 +66,19 @@ if [ "$API_LEVEL" -ge 30 ]; then
   run_tests com.example.keyboard.NavigationInsetsTest "$EVIDENCE/navigation-gesture-api-${API_LEVEL}.txt"
 fi
 collect
+if [ "$API_LEVEL" -ge 36 ]; then
+  run_tests 'com.example.keyboard.ClipboardRebootTest#savePins' "$EVIDENCE/clipboard-before-reboot-api-${API_LEVEL}.txt"
+  adb reboot
+  adb wait-for-device
+  for ((attempt = 0; attempt < 90; attempt++)); do
+    if adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' | grep -qx 1; then break; fi
+    sleep 2
+  done
+  adb shell getprop sys.boot_completed | tr -d '\r' | grep -qx 1
+  adb shell input keyevent KEYCODE_WAKEUP
+  adb shell wm dismiss-keyguard
+  run_tests 'com.example.keyboard.ClipboardRebootTest#restorePins' "$EVIDENCE/clipboard-after-reboot-api-${API_LEVEL}.txt"
+fi
 adb shell am force-stop com.example.keyboard
 adb shell pm clear com.example.keyboard
 run_tests com.example.keyboard.FreshInstallSmokeTest "$EVIDENCE/fresh-install-api-${API_LEVEL}.txt"

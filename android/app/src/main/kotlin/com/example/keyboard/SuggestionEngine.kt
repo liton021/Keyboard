@@ -28,17 +28,20 @@ internal class SuggestionEngine(english: List<String>, bangla: List<String>) {
         }
 }
 
-private class PrefixIndex(words: List<String>) {
-    private data class Entry(val key: String, val word: String, val rank: Int)
+internal class PrefixIndex(words: List<String>, keys: ((String) -> List<String>)? = null) {
+    data class Match(val key: String, val word: String, val rank: Int)
 
-    private val entries: List<Entry> = words.asSequence()
-        .mapIndexed { rank, word -> Entry(normalize(word.trim()), word.trim(), rank) }
+    private val entries: List<Match> = words.asSequence()
+        .mapIndexed { rank, word ->
+            val trimmed = word.trim()
+            (keys?.invoke(trimmed) ?: listOf(normalize(trimmed))).map { Match(it, trimmed, rank) }
+        }.flatten()
         .filter { it.key.isNotEmpty() }
-        .distinctBy { it.key }
+        .let { matches -> if (keys == null) matches.distinctBy { it.key } else matches }
         .sortedBy { it.key }
         .toList()
 
-    fun complete(prefix: String, limit: Int, preserveCase: Boolean): List<String> {
+    fun matches(prefix: String, limit: Int, includeExact: Boolean = false): List<Match> {
         if (prefix.isEmpty() || prefix.length > MAX_PREFIX_LENGTH || limit <= 0) return emptyList()
         val key = normalize(prefix)
         var low = 0
@@ -49,19 +52,22 @@ private class PrefixIndex(words: List<String>) {
         }
         // Only the prefix range is scanned. Keep the earliest words from the
         // source list rather than sorting the entire range on every keystroke.
-        val best = mutableListOf<Entry>()
+        val best = mutableListOf<Match>()
         var i = low
         while (i < entries.size && entries[i].key.startsWith(key)) {
             val entry = entries[i++]
-            if (entry.key == key) continue
+            if ((!includeExact && entry.key == key) || best.any { it.rank == entry.rank }) continue
             val position = best.indexOfFirst { it.rank > entry.rank }.let { if (it < 0) best.size else it }
             if (position < limit) {
                 best.add(position, entry)
                 if (best.size > limit) best.removeAt(best.lastIndex)
             }
         }
-        return best.map { if (preserveCase) applyCase(it.word, prefix) else it.word }
+        return best
     }
+
+    fun complete(prefix: String, limit: Int, preserveCase: Boolean): List<String> = matches(prefix, limit)
+        .map { if (preserveCase) applyCase(it.word, prefix) else it.word }
 
     private fun applyCase(word: String, prefix: String): String = when {
         prefix.any(Char::isLetter) && prefix.filter(Char::isLetter).all(Char::isUpperCase) ->

@@ -27,13 +27,15 @@ build. The package and IME component stay `com.example.keyboard` and
   number long presses. Even rectangular key boxes follow the user's Gboard reference.
 - Bengali phonetic composition with bundled Avro rules, offline English/Bengali
   completions and context-based next-word/emoji predictions, including Roman
-  Bangla. Completed words and word/emoji combinations learn locally; settings
+  Bangla. The suggestions use bundled word frequencies and can match both the
+  Roman keystrokes and their Bengali rendering. Completed words and word/emoji combinations learn locally; settings
   can pause learning, clear it or remove a suggestion by holding it. No automatic
   word replacement is enabled.
 - One toolbar row: tools, up to three candidates, or recording controls.
-- A clipboard panel with Recent/Pinned text and image cards, tap to paste,
-  multi-selection, pin/unpin/delete and a text editor. Unpinned clips default to
-  one-hour retention; image paste needs a compatible receiving app.
+- A live clipboard panel with Recent and Pinned tabs, one-tap pin/unpin, text and
+  image paste, multi-selection and editing. The newest seven unpinned clips
+  stay available; older unpinned clips expire after one hour by default.
+  Image paste needs a compatible receiving app.
 - Hold comma for the full Unicode Emoji 17.0 picker (3,944 sequences), categories,
   search, skin-tone variants and persisted recent emoji. A bundled font keeps
   the picker offline on old Android versions; other apps control their own rendering.

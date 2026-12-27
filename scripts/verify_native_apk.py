@@ -11,5 +11,7 @@ with zipfile.ZipFile(sys.argv[1]) as apk:
     assert 'AndroidManifest.xml' in names
     assert any(n.endswith('.dex') for n in names)
     assert any('dictionaries/words_bn.txt' in n for n in names)
+    for language in ('bn', 'en'):
+        assert apk.read(f'assets/dictionaries/context_{language}.tsv').startswith(b'# lipiswar-context-v1\n')
     assert any('avro/AvroPhonetic.tsv' in n for n in names)
 print('Native APK verified: no Flutter runtime/assets; Bangla grammar/dictionaries present.')

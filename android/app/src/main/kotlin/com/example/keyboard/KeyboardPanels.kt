@@ -1,102 +1,168 @@
 package com.example.keyboard
 
 import android.content.Context
+import android.content.res.ColorStateList
 import android.content.Intent
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
+import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.*
+import androidx.core.content.res.ResourcesCompat
+import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.GridLayoutManager
+import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
-import androidx.recyclerview.widget.StaggeredGridLayoutManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private fun Context.px(value: Int) = (value * resources.displayMetrics.density).toInt()
 private fun surface(color: Int, radius: Float) = GradientDrawable().apply { setColor(color); cornerRadius = radius }
+private fun pressSurface(fill: Int, ripple: Int, radius: Float) = RippleDrawable(
+    ColorStateList.valueOf(ripple), surface(fill, radius), surface(android.graphics.Color.WHITE, radius))
 
 internal class ClipboardPanel(
     context: Context, private val colors: Palette, private val scope: CoroutineScope,
     private val repository: ClipboardRepository, private val settings: () -> AppSettings,
-    private val onHistoryToggle: () -> Unit, back: () -> Unit, private val paste: (ClipboardEntry) -> Unit,
+    private val onHistoryToggle: (Boolean) -> Unit, back: () -> Unit, private val paste: (ClipboardEntry) -> Unit,
 ) : LinearLayout(context) {
     private val selected = linkedSetOf<Long>()
     private var entries = emptyList<ClipboardEntry>()
     private var editing = false
+    private var pinnedTab = false
+    private var updating = false
+    private var refreshJob: Job? = null
+    private val refreshSignal = MutableStateFlow(0L)
+    private val titleFont = ResourcesCompat.getFont(context, R.font.hind_siliguri_semibold)
     private val header = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
-    private val actions = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL; visibility = GONE }
+    private val tabs = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
+    private val actions = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
     private val list = RecyclerView(context).apply {
-        layoutManager = StaggeredGridLayoutManager(2, StaggeredGridLayoutManager.VERTICAL)
+        layoutManager = GridLayoutManager(context, 2)
         itemAnimator = null
         clipToPadding = false
-        setPadding(context.px(2), 0, context.px(2), context.px(2))
+        setPadding(context.px(4), 0, context.px(4), context.px(4))
         contentDescription = "Clipboard cards"
     }
+    private val empty = label("", 14f).apply { gravity = Gravity.CENTER; setTextColor(colors.superColor); visibility = GONE }
     private val history = Switch(context).apply {
         showText = false
-        switchMinWidth = context.px(34)
-        thumbTintList = android.content.res.ColorStateList.valueOf(colors.keyText)
-        trackTintList = android.content.res.ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+        switchMinWidth = context.px(30)
+        thumbTintList = ColorStateList.valueOf(colors.keyText)
+        trackTintList = ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
             intArrayOf(colors.accent, colors.wideKey))
-        layoutParams = LayoutParams(context.px(40), LayoutParams.MATCH_PARENT)
-        setOnClickListener { onHistoryToggle(); post { refresh() } }
+        layoutParams = LayoutParams(context.px(46), LayoutParams.MATCH_PARENT)
+        setOnClickListener { onHistoryToggle(isChecked) }
     }
     private val mode = button("✎", "Edit clipboard") { editing = !editing; selected.clear(); render() }
+    private val recent = button("Recent", "Clipboard Recent") { switchTab(false) }
+    private val pinned = button("Pinned", "Clipboard Pinned") { switchTab(true) }
+    private val pinSelection = button("Pin", "Pin selected clips") { changePins(selected.toSet(), !pinnedTab) }
+    private val editSelection = button("Edit", "Edit selected clip") {
+        entries.singleOrNull { it.id in selected }?.takeIf { it.text != null }?.let { openEditor(it) }
+    }
+    private val deleteSelection = button("Delete", "Delete selected clips") {
+        val ids = selected.toSet()
+        update { repository.delete(ids); true }
+    }
     private val cards = Cards()
     init {
         orientation = VERTICAL
         setBackgroundColor(colors.background)
         header.addView(button("‹", "Back to keyboard", back))
-        header.addView(label("Clipboard", 19f), LayoutParams(0, context.px(42), 1f))
+        header.addView(label("Clipboard", 20f).apply { typeface = titleFont }, LayoutParams(0, context.px(42), 1f))
         header.addView(history); header.addView(mode)
-        addView(header, LayoutParams(LayoutParams.MATCH_PARENT, context.px(42)))
-        actions.addView(button("Pin", "Pin selected clips") { update { repository.pin(it, true) } }, LayoutParams(0, context.px(34), 1f))
-        actions.addView(button("Unpin", "Unpin selected clips") { update { repository.pin(it, false) } }, LayoutParams(0, context.px(34), 1f))
-        actions.addView(button("Edit", "Edit selected clip") {
-            entries.firstOrNull { it.id in selected && it.text != null }?.let { openEditor(it) }
-        }, LayoutParams(0, context.px(34), 1f))
-        actions.addView(button("Delete", "Delete selected clips") { update { repository.delete(it); true } }, LayoutParams(0, context.px(34), 1f))
-        actions.addView(button("+", "Add clipboard text") { openEditor(null) }, LayoutParams(0, context.px(34), 0.6f))
-        addView(actions)
+        addView(header, LayoutParams(LayoutParams.MATCH_PARENT, context.px(44)))
+        fun addControls(row: LinearLayout, vararg controls: TextView) {
+            row.setPadding(context.px(5), 0, context.px(5), 0)
+            controls.forEach { row.addView(it, LayoutParams(0, context.px(35), 1f).apply { setMargins(context.px(2), 0, context.px(2), 0) }) }
+            addView(row, LayoutParams(LayoutParams.MATCH_PARENT, context.px(39)))
+        }
+        addControls(tabs, recent, pinned)
+        addControls(actions, pinSelection, editSelection, deleteSelection, button("+", "Add clipboard text") { openEditor(null) })
         list.adapter = cards
         addView(list, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
-        refresh()
+        addView(empty, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+        render()
     }
-    fun refresh() {
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        refreshJob = scope.launch {
+            combine(repository.updates, refreshSignal) { _, _ -> settings().clipboardRetentionHours }.collectLatest { retention ->
+                val snapshot = withContext(Dispatchers.IO) { runCatching { repository.list(retention) }.getOrNull() }
+                if (snapshot != null) { entries = snapshot; render() }
+            }
+        }
+    }
+    override fun onDetachedFromWindow() {
+        refreshJob?.cancel()
+        refreshJob = null
+        super.onDetachedFromWindow()
+    }
+    fun settingsChanged() { render(); refreshSignal.value++ }
+
+    private fun switchTab(showPinned: Boolean) {
+        if (pinnedTab == showPinned) return
+        pinnedTab = showPinned
+        selected.clear()
+        render(scrollToTop = true)
+    }
+    private fun changePins(ids: Set<Long>, pin: Boolean) {
+        if (ids.isNotEmpty()) update { repository.pin(ids, pin) }
+    }
+    private fun update(action: () -> Boolean) {
+        if (updating) return
+        updating = true
         scope.launch {
-            val snapshot = withContext(Dispatchers.IO) { repository.list(settings().clipboardRetentionHours) }
-            entries = snapshot
+            val success = withContext(Dispatchers.IO) { runCatching(action).getOrDefault(false) }
+            updating = false
+            selected.clear()
+            if (isAttachedToWindow && !success) Toast.makeText(context, "Couldn't update the clipboard. Check the pin limit.", Toast.LENGTH_SHORT).show()
             render()
         }
     }
-    private fun update(action: (Set<Long>) -> Boolean) {
-        val ids = selected.toSet()
-        if (ids.isEmpty()) return
-        scope.launch {
-            // Freeze the selection until the serialized storage update completes.
-            mode.isEnabled = false; actions.isEnabled = false
-            val success = withContext(Dispatchers.IO) { action(ids) }
-            mode.isEnabled = true; actions.isEnabled = true
-            if (!success) Toast.makeText(context, "Pin limit reached. Remove a pinned clip first.", Toast.LENGTH_SHORT).show()
-            selected.removeAll(ids); refresh()
-        }
-    }
-    private fun render() {
+    private fun render(scrollToTop: Boolean = false) {
         history.isChecked = settings().clipboardHistory
         history.contentDescription = "Clipboard history: ${if (settings().clipboardHistory) "on" else "off"}"
         mode.text = if (editing) "✓" else "✎"
         actions.visibility = if (editing) VISIBLE else GONE
-        cards.rows = buildList {
-            add("Recent")
-            addAll(entries.filterNot { it.pinned })
-            if (entries.none { !it.pinned }) add(if (settings().clipboardHistory) "Copied text and images appear here" else "Clipboard history is paused")
-            if (entries.any { it.pinned }) { add("Pinned"); addAll(entries.filter { it.pinned }) }
+        val pinCount = entries.count { it.pinned }
+        setTab(recent, "Recent", entries.size - pinCount, !pinnedTab)
+        setTab(pinned, "Pinned", pinCount, pinnedTab)
+        val visible = entries.filter { it.pinned == pinnedTab }
+        selected.retainAll(visible.map { it.id }.toSet())
+        pinSelection.text = if (pinnedTab) "Unpin" else "Pin"
+        pinSelection.contentDescription = if (pinnedTab) "Unpin selected clips" else "Pin selected clips"
+        pinSelection.isEnabled = selected.isNotEmpty() && !updating
+        editSelection.isEnabled = selected.size == 1 && visible.any { it.id in selected && it.text != null } && !updating
+        deleteSelection.isEnabled = selected.isNotEmpty() && !updating
+        list.visibility = if (visible.isEmpty()) GONE else VISIBLE
+        empty.visibility = if (visible.isEmpty()) VISIBLE else GONE
+        empty.text = when {
+            pinnedTab -> "Tap the pin on a clip to keep it here."
+            !settings().clipboardHistory -> "Turn on history to save new copies."
+            else -> "Copy text or an image to see it here."
         }
-        cards.notifyDataSetChanged()
+        val showLatest = !pinnedTab && !list.canScrollVertically(-1) &&
+            visible.firstOrNull()?.id != cards.currentList.firstOrNull()?.clip?.id
+        cards.submitList(visible.map { CardRow(it, it.id in selected, editing) }) {
+            if ((scrollToTop || showLatest) && visible.isNotEmpty()) list.scrollToPosition(0)
+        }
+    }
+    private fun setTab(view: TextView, text: String, count: Int, active: Boolean) {
+        view.text = if (count == 0) text else "$text  $count"
+        view.isSelected = active
+        view.setTextColor(if (active) colors.onAccent else colors.keyText)
+        view.background = pressSurface(if (active) colors.accent else colors.key, colors.wideKeyPressed, context.px(9).toFloat())
     }
     private fun openEditor(entry: ClipboardEntry?) {
         context.startActivity(Intent(context, ClipboardEditActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -106,56 +172,83 @@ internal class ClipboardPanel(
         this.text = text; textSize = size; setTextColor(colors.keyText); gravity = Gravity.CENTER_VERTICAL
     }
     private fun button(text: String, description: String, click: () -> Unit): TextView = label(text, if (text.length > 1) 12f else 25f).apply {
-        gravity = Gravity.CENTER; contentDescription = description
-        layoutParams = LayoutParams(context.px(40), LayoutParams.MATCH_PARENT)
-        isClickable = true; setOnClickListener { click() }
+        gravity = Gravity.CENTER; contentDescription = description; typeface = titleFont
+        layoutParams = LayoutParams(context.px(42), LayoutParams.MATCH_PARENT)
+        background = pressSurface(android.graphics.Color.TRANSPARENT, colors.wideKeyPressed, context.px(8).toFloat())
+        isFocusable = true; setOnClickListener { click() }
     }
-    private inner class Cards : RecyclerView.Adapter<CardHolder>() {
-        var rows = emptyList<Any>()
-        override fun getItemCount() = rows.size
-        override fun getItemViewType(position: Int) = if (rows[position] is String) 0 else 1
+    private data class CardRow(val clip: ClipboardEntry, val selected: Boolean, val editing: Boolean)
+    private inner class Cards : ListAdapter<CardRow, CardHolder>(object : DiffUtil.ItemCallback<CardRow>() {
+        override fun areItemsTheSame(oldItem: CardRow, newItem: CardRow) = oldItem.clip.id == newItem.clip.id
+        override fun areContentsTheSame(oldItem: CardRow, newItem: CardRow) = oldItem == newItem
+    }) {
+        override fun getItemViewType(position: Int) = if (getItem(position).clip.file != null) 1 else 0
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): CardHolder {
-            val box = LinearLayout(context).apply {
-                orientation = VERTICAL
-                layoutParams = StaggeredGridLayoutManager.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                    setMargins(context.px(3), context.px(3), context.px(3), context.px(3))
-                    isFullSpan = viewType == 0
+            val box = FrameLayout(context).apply {
+                minimumHeight = context.px(56)
+                layoutParams = RecyclerView.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                    setMargins(context.px(3), context.px(3), context.px(3), context.px(4))
                 }
             }
-            return CardHolder(box)
+            val body = LinearLayout(context).apply {
+                orientation = VERTICAL; isFocusable = true; gravity = Gravity.CENTER_VERTICAL
+                val padding = context.px(8)
+                setPadding(context.px(10), padding, if (viewType == 1) padding else context.px(46), padding)
+                foreground = pressSurface(android.graphics.Color.TRANSPARENT, colors.wideKeyPressed, context.px(10).toFloat())
+            }
+            val text = label("", 14f).apply { maxLines = 3; ellipsize = TextUtils.TruncateAt.END }
+            val image = ImageView(context).apply { scaleType = ImageView.ScaleType.CENTER_CROP; clipToOutline = true; background = surface(colors.wideKey, context.px(6).toFloat()) }
+            if (viewType == 1) body.addView(image, LayoutParams(LayoutParams.MATCH_PARENT, context.px(84)))
+            else body.addView(text, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+            box.addView(body, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+            val pin = ImageButton(context).apply {
+                setImageResource(R.drawable.ic_push_pin)
+                scaleType = ImageView.ScaleType.CENTER_INSIDE
+                isFocusable = true
+                layoutParams = FrameLayout.LayoutParams(context.px(40), context.px(40), Gravity.TOP or Gravity.END).apply {
+                    topMargin = context.px(4); marginEnd = context.px(4)
+                }
+            }
+            box.addView(pin)
+            return CardHolder(box, body, text, image, pin)
         }
         override fun onBindViewHolder(holder: CardHolder, position: Int) {
-            val box = holder.itemView as LinearLayout
-            box.removeAllViews()
-            val item = rows[position]
-            if (item is String) {
-                box.background = null; box.setPadding(context.px(2), context.px(4), 0, context.px(1))
-                box.addView(label(item, 12f).apply { alpha = 0.65f })
-                box.setOnClickListener(null); box.setOnLongClickListener(null); box.contentDescription = null
-                return
+            val row = getItem(position)
+            val item = row.clip
+            holder.itemView.background = surface(if (row.selected) colors.wideKey else colors.key, context.px(10).toFloat()).apply {
+                if (row.selected) setStroke(context.px(1), colors.accent)
             }
-            item as ClipboardEntry
-            box.background = surface(if (item.id in selected) colors.wideKey else colors.key, context.px(7).toFloat())
-            box.setPadding(context.px(9), context.px(8), context.px(9), context.px(8))
+            holder.thumbnail?.cancel()
+            holder.text.text = item.text.orEmpty()
             if (item.file != null) {
-                val image = ImageView(context).apply { scaleType = ImageView.ScaleType.CENTER_CROP; tag = item.id }
-                box.addView(image, LayoutParams(LayoutParams.MATCH_PARENT, context.px(126)))
-                scope.launch {
-                    val bitmap = withContext(Dispatchers.IO) { repository.thumbnail(item) }
-                    if (image.tag == item.id) image.setImageBitmap(bitmap)
+                holder.image.setImageDrawable(null)
+                holder.thumbnail = scope.launch {
+                    val bitmap = withContext(Dispatchers.IO) { runCatching { repository.thumbnail(item) }.getOrNull() }
+                    holder.image.setImageBitmap(bitmap)
                 }
-            } else box.addView(label(item.text.orEmpty(), 14f).apply {
-                maxLines = 5; ellipsize = android.text.TextUtils.TruncateAt.END
-            })
-            box.contentDescription = if (item.text == null) "Clipboard image${if (item.pinned) ", pinned" else ""}" else "Clipboard: ${item.text.take(80)}"
-            box.setOnClickListener {
+            }
+            holder.body.contentDescription = item.text?.let { "Clipboard: ${it.take(80)}" } ?: "Clipboard image"
+            holder.body.isSelected = row.selected
+            holder.body.setOnClickListener {
                 if (editing) { if (!selected.add(item.id)) selected.remove(item.id); render() }
                 else paste(item)
             }
-            box.setOnLongClickListener { editing = true; selected.add(item.id); render(); true }
+            holder.body.setOnLongClickListener { editing = true; selected.add(item.id); render(); true }
+            holder.pin.contentDescription = "${if (item.pinned) "Unpin" else "Pin"} clip: ${item.text?.take(80) ?: "image"}"
+            holder.pin.isSelected = item.pinned
+            holder.pin.setColorFilter(if (item.pinned) colors.onAccent else colors.superColor)
+            holder.pin.background = pressSurface(if (item.pinned) colors.accent else colors.key,
+                colors.wideKeyPressed, context.px(9).toFloat())
+            holder.pin.setOnClickListener { changePins(setOf(item.id), !item.pinned) }
+        }
+        override fun onViewRecycled(holder: CardHolder) {
+            holder.thumbnail?.cancel()
+            holder.image.setImageDrawable(null)
+            super.onViewRecycled(holder)
         }
     }
-    private class CardHolder(view: View) : RecyclerView.ViewHolder(view)
+    private class CardHolder(view: View, val body: LinearLayout, val text: TextView, val image: ImageView,
+        val pin: ImageButton) : RecyclerView.ViewHolder(view) { var thumbnail: Job? = null }
 }
 
 internal class EmojiPanel(

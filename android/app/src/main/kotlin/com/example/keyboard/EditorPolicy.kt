@@ -9,7 +9,9 @@ internal data class EditorPolicy(
     val suggestions: Boolean,
     val phonetic: Boolean,
     val voice: Boolean,
-    val personalized: Boolean = true,
+    val personalized: Boolean,
+    val clipboard: Boolean,
+    val privateEditor: Boolean,
 ) {
     fun shouldCompose(language: KeyboardLanguage): Boolean = phonetic &&
         (language == KeyboardLanguage.BANGLA || suggestions)
@@ -33,14 +35,17 @@ internal data class EditorPolicy(
                 variation == InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS ||
                 variation == InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS)
             val noSuggestions = inputType and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS != 0
+            val privateEditor = sensitive || imeOptions and 0x1000000 != 0 // IME_FLAG_NO_PERSONALIZED_LEARNING
             return EditorPolicy(
                 sensitive = sensitive,
                 numeric = numeric,
                 suggestions = isText && !sensitive && !address && !noSuggestions,
                 phonetic = isText && !sensitive && !address,
                 voice = !sensitive,
-                personalized = isText && !sensitive && !address && !noSuggestions &&
-                    imeOptions and 0x1000000 == 0, // EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+                personalized = isText && !privateEditor && !address && !noSuggestions,
+                // A normal URL, search box or no-suggestions editor can still paste clips.
+                clipboard = isText && !privateEditor,
+                privateEditor = privateEditor,
             )
         }
     }

@@ -33,8 +33,8 @@ internal class PersonalRepository private constructor(context: Context, name: St
     }
 
     @Synchronized fun predict(engine: PredictionEngine, language: KeyboardLanguage, prefix: String,
-        context: List<String>, personalized: Boolean): List<Prediction> =
-        engine.predict(language, prefix, context, if (personalized) lexicon() else null, System.currentTimeMillis())
+        context: List<String>, personalized: Boolean, rawPrefix: String = ""): List<Prediction> =
+        engine.predict(language, prefix, context, if (personalized) lexicon() else null, System.currentTimeMillis(), rawPrefix)
 
     @Synchronized fun learn(event: LearningEvent, delta: Int = 1, expectedGeneration: Long = generation) {
         if (expectedGeneration != generation) return

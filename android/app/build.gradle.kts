@@ -13,8 +13,8 @@ android {
         applicationId = "com.example.keyboard"
         minSdk = 24
         targetSdk = 36
-        versionCode = 9
-        versionName = "2026.12.17.4"
+        versionCode = 10
+        versionName = "2026.12.27.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
