@@ -53,12 +53,12 @@ class ClipboardRebootTest {
         val text = device.wait(Until.findObject(By.desc("Clipboard: Pinned before phone restart")), 8_000)
         assertNotNull(text)
         assertTrue(device.hasObject(By.desc("Clipboard image")))
-        val folder = File(app.getExternalFilesDir(Environment.DIRECTORY_PICTURES), "previews").apply { mkdirs() }
-        assertTrue(device.takeScreenshot(File(folder, "ime-clipboard-after-reboot.png")))
         text.click()
         assertTrue(device.wait(Until.hasObject(By.desc("Feature editor").text("Pinned before phone restart")), 8_000))
         val image = device.wait(Until.findObject(By.desc("Clipboard image")), 8_000)
         assertNotNull(image); image.click()
         assertTrue(device.wait(Until.hasObject(By.desc("Received image").textStartsWith("Image received image/png")), 8_000))
+        val folder = File(app.getExternalFilesDir(Environment.DIRECTORY_PICTURES), "previews").apply { mkdirs() }
+        assertTrue(device.takeScreenshot(File(folder, "ime-clipboard-after-reboot.png")))
     }
 }

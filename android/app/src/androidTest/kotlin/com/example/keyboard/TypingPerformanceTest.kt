@@ -34,7 +34,7 @@ class TypingPerformanceTest {
                 context.startActivity(Intent().setClassName(context, "com.example.keyboard.TypingBenchmarkActivity")
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                     .putExtra("editor_delay_ms", delay).putExtra("scenario", editorDescription))
-                val editor = device.wait(Until.findObject(By.desc(editorDescription)), 10_000)
+                val editor = device.wait(Until.findObject(By.desc(editorDescription).focused(true)), 10_000)
                 assertNotNull(editor)
                 val spaceDescription = "Space, ${if (language == "bn") "বাংলা" else "English"}"
                 assertTrue("IME did not open for $language/$delay", device.wait(Until.hasObject(By.desc(spaceDescription)), 20_000))
@@ -64,14 +64,13 @@ class TypingPerformanceTest {
                 for (letter in letters) {
                     val point = positions.getValue(letter)
                     val down = SystemClock.uptimeMillis()
-                    // Queue DOWN and UP back-to-back instead of waiting for the
-                    // DOWN round trip. A slow emulator can otherwise hold a key
-                    // past the long-press timeout, turning i/o into digits and
-                    // cancelling the click.
+                    // Queue UP without waiting for DOWN, which could turn i/o
+                    // into a long press on a busy emulator. Wait for UP to be
+                    // dispatched before queuing the next distinct gesture.
                     for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
                         val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action,
                             point.x.toFloat(), point.y.toFloat(), 0).apply { source = InputDevice.SOURCE_TOUCHSCREEN }
-                        try { assertTrue(instrumentation.uiAutomation.injectInputEvent(event, false)) }
+                        try { assertTrue(instrumentation.uiAutomation.injectInputEvent(event, action == MotionEvent.ACTION_UP)) }
                         finally { event.recycle() }
                     }
                     SystemClock.sleep(30)

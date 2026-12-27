@@ -5,6 +5,7 @@ EVIDENCE="$RUNNER_TEMP/device-evidence"
 RECORDING_DONE="$RUNNER_TEMP/recording-pulled-api-${API_LEVEL}"
 mkdir -p "$EVIDENCE"
 finish_recording() {
+  [ "${CI_SCREENRECORD:-0}" = 1 ] || return 0
   [ -f "$RECORDING_DONE" ] && return 0
   # Give screenrecord time to finalize the MP4 (moov atom) after SIGINT.
   adb shell pkill -2 screenrecord >/dev/null 2>&1 || true
@@ -14,6 +15,7 @@ finish_recording() {
 }
 collect() {
   adb logcat -d > "$EVIDENCE/logcat-api-${API_LEVEL}.txt" || true
+  adb logcat -b events -d -s am_anr am_crash > "$EVIDENCE/system-anrs-api-${API_LEVEL}.txt" || true
   local preview_root="$RUNNER_TEMP/device-previews" previews="$RUNNER_TEMP/device-previews/previews"
   mkdir -p "$preview_root"
   adb pull /sdcard/Android/data/com.example.keyboard/files/Pictures/previews "$preview_root/" || true
@@ -50,7 +52,10 @@ adb install -r "$RUNNER_TEMP/apks/lipiswar-tests.apk"
 adb install -r "$RUNNER_TEMP/apks/content-fixture.apk"
 adb shell pm grant com.example.keyboard android.permission.RECORD_AUDIO
 adb logcat -c
-adb shell screenrecord --time-limit 90 /sdcard/native-preview.mp4 > "$EVIDENCE/screenrecord-api-${API_LEVEL}.log" 2>&1 &
+# Keep the software GPU free for SystemUI/IME tests. Preview video is opt-in.
+if [ "${CI_SCREENRECORD:-0}" = 1 ]; then
+  adb shell screenrecord --time-limit 90 /sdcard/native-preview.mp4 > "$EVIDENCE/screenrecord-api-${API_LEVEL}.log" 2>&1 &
+fi
 run_tests() {
   local classes="$1" report="$2"
   adb shell am instrument -w -r -e class "$classes" com.example.keyboard.test/androidx.test.runner.AndroidJUnitRunner | tee "$report"
@@ -69,6 +74,7 @@ if [ "$API_LEVEL" -ge 36 ]; then
   finish_recording
   run_tests 'com.example.keyboard.ClipboardRebootTest#savePins' "$EVIDENCE/clipboard-before-reboot-api-${API_LEVEL}.txt"
   adb logcat -d > "$EVIDENCE/logcat-before-reboot-api-${API_LEVEL}.txt"
+  adb logcat -b events -d -s am_anr am_crash > "$EVIDENCE/system-anrs-before-reboot-api-${API_LEVEL}.txt" || true
   adb reboot
   adb wait-for-device
   for ((attempt = 0; attempt < 90; attempt++)); do
